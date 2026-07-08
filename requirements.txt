@@ -1,0 +1,7 @@
+rich
+yfinance
+requests
+pandas
+tabulate
+python-dotenv
+openpyxl

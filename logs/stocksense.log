@@ -1,0 +1,19 @@
+
+2026-07-08 00:33:03,164 | ERROR | root | Unexpected application error.
+Traceback (most recent call last):
+  File "C:\Users\prana\Documents\Codex\2026-07-06\you-are-a-senior-python-software\StockSense\main.py", line 77, in main
+    build_loading_message("Searching company database..."),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\Documents\Codex\2026-07-06\you-are-a-senior-python-software\StockSense\display.py", line 201, in build_loading_message
+    selected_message = choice(available_messages or messages)
+                       ^^^^^^
+NameError: name 'choice' is not defined
+2026-07-08 00:33:11,042 | ERROR | root | Unexpected application error.
+Traceback (most recent call last):
+  File "C:\Users\prana\Documents\Codex\2026-07-06\you-are-a-senior-python-software\StockSense\main.py", line 77, in main
+    build_loading_message("Searching company database..."),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\Documents\Codex\2026-07-06\you-are-a-senior-python-software\StockSense\display.py", line 201, in build_loading_message
+    selected_message = choice(available_messages or messages)
+                       ^^^^^^
+NameError: name 'choice' is not defined
