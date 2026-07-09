@@ -8,6 +8,9 @@ import time
 import webbrowser
 from pathlib import Path
 from datetime import datetime
+from market import fetch_market_overview
+
+from display import show_market_overview
 
 from requests import RequestException
 
@@ -38,12 +41,10 @@ from export import export_result_to_excel
 from news import NewsArticle, NewsError, fetch_stock_news
 from search import CompanySearchEngine, CompanySearchError, ListedCompany
 from stock import StockDataError, StockInfo, fetch_stock_info
-from stock import StockDataError, StockInfo, fetch_stock_info
-
 
 SEARCH_HISTORY: list[str] = []
 MAX_HISTORY = 10
-
+market_cache = []
 
 def add_to_search_history(company: str) -> None:
     """Store the latest successful searches."""
@@ -96,6 +97,8 @@ def main() -> None:
                 spinner="dots",
             ):
                 search_engine = CompanySearchEngine.load_from_csv()
+                global market_cache
+                market_cache = fetch_market_overview()
         except CompanySearchError as exc:
             logging.exception("Company database failed to load.")
             show_error(str(exc))
@@ -103,10 +106,15 @@ def main() -> None:
 
         while True:
             console.clear()
+            
             show_header()
+
+            show_market_overview(market_cache)
+
             show_main_menu()
             show_dashboard_tip()
             show_footer()
+
             choice = ask_menu_choice()
 
             if choice == 1:
@@ -127,7 +135,8 @@ def main() -> None:
                 show_about()
 
             elif choice == 4:
-                # Refresh Dashboard
+                market_cache = fetch_market_overview()
+                show_success("Market dashboard refreshed.")
                 continue
 
             elif choice == 5:

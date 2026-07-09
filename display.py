@@ -16,6 +16,7 @@ from datetime import datetime
 from news import NewsArticle
 from search import ListedCompany
 from stock import StockInfo
+from market import MarketIndex
 from utils import (
     format_currency,
     format_large_number,                                                                         
@@ -316,6 +317,51 @@ def show_news(articles: Iterable[NewsArticle]) -> None:
         )
 
     console.print(_responsive_panel(table, border_style="magenta"))
+
+def show_market_overview(indices: list[MarketIndex]) -> None:
+    """Display the Market Overview dashboard."""
+
+    if not indices:
+        console.print(
+            _responsive_panel(
+                "[yellow]Market data unavailable.[/yellow]",
+                title="Market Overview",
+                border_style="bright_blue",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    rows: list[str] = []
+
+    for index in indices:
+        if index.change >= 0:
+            arrow = "▲"
+            color = "green"
+        else:
+            arrow = "▼"
+            color = "red"
+
+        rows.append(
+            f"{index.name:<14}"
+            f"[{color}]{arrow} {index.value:>10,.2f}[/]   "
+            f"[{color}]{index.change:+8.2f} ({index.change_percent:+6.2f}%)[/]"
+        )
+
+    panel = (
+        "\n".join(rows)
+        + "\n\n"
+        + "[bright_black]Market data updates when the dashboard refreshes.[/bright_black]"
+    )
+
+    console.print(
+        _responsive_panel(
+            panel,
+            title=" Market Overview",
+            border_style="bright_blue",
+            padding=(1, 3),
+        )
+    )
 
 
 def ask_article_to_open(article_count: int) -> int | None:
