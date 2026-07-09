@@ -12,7 +12,6 @@ from rich.panel import Panel
 from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 from rich.text import Text
-from datetime import datetime
 from news import NewsArticle
 from search import ListedCompany
 from stock import StockInfo
@@ -291,6 +290,189 @@ def show_stock_info(stock: StockInfo) -> None:
     table.add_row("Currency", stock.currency)
     table.add_row("Exchange", stock.exchange)
     console.print(_responsive_panel(table, border_style="bright_blue"))
+
+def show_company_profile(stock: StockInfo) -> None:
+    """Display detailed company information."""
+
+    table = Table.grid(padding=(0, 2))
+    table.add_column(style="cyan", justify="right")
+    table.add_column()
+
+    headquarters = ", ".join(
+        part for part in [stock.city, stock.country] if part
+    )
+
+    table.add_row("Name", stock.company_name)
+    table.add_row("Ticker", stock.ticker)
+    table.add_row("Exchange", stock.exchange)
+    table.add_row("ISIN", stock.isin or "N/A")
+
+    table.add_section()
+
+    table.add_row("Sector", stock.sector or "N/A")
+    table.add_row("Industry", stock.industry or "N/A")
+    table.add_row(
+        "Market Cap Category",
+        stock.market_cap_category or "N/A",
+    )
+
+    table.add_row(
+        "Market Cap",
+        format_large_number(stock.market_cap),
+    )
+
+    table.add_row(
+        "Enterprise Value",
+        format_large_number(stock.enterprise_value),
+    )
+
+    table.add_section()
+
+    table.add_row(
+        "Employees",
+        format_plain_number(stock.employees),
+    )
+
+    table.add_row(
+        "Headquarters",
+        headquarters or "N/A",
+    )
+
+    table.add_row(
+        "Phone",
+        stock.phone or "N/A",
+    )
+
+    table.add_row(
+        "Website",
+        stock.website or "N/A",
+    )
+
+    table.add_row(
+        "CEO",
+        stock.ceo or "N/A",
+    )
+
+    console.print(
+        _responsive_panel(
+            table,
+            title="Company Profile",
+            border_style="bright_blue",
+            padding=(1, 2),
+        )
+    )
+
+def show_financial_metrics(stock: StockInfo) -> None:
+    """Display valuation and profitability metrics."""
+
+    table = Table.grid(padding=(0, 2))
+    table.add_column(style="cyan", justify="right")
+    table.add_column()
+
+    table.add_row("PE Ratio", str(stock.trailing_pe or "N/A"))
+    table.add_row("Forward PE", str(stock.forward_pe or "N/A"))
+    table.add_row("Beta", str(stock.beta or "N/A"))
+
+    table.add_section()
+
+    table.add_row("Book Value", str(stock.book_value or "N/A"))
+    table.add_row("Price / Book", str(stock.price_to_book or "N/A"))
+
+    table.add_section()
+
+    table.add_row(
+        "ROE",
+        format_percent(
+            stock.return_on_equity * 100
+            if stock.return_on_equity is not None
+            else None
+        ),
+    )
+
+    table.add_row(
+        "ROA",
+        format_percent(
+            stock.return_on_assets * 100
+            if stock.return_on_assets is not None
+            else None
+        ),
+    )
+
+    table.add_row(
+        "Profit Margin",
+        format_percent(
+            stock.profit_margin * 100
+            if stock.profit_margin is not None
+            else None
+        ),
+    )
+
+    table.add_row(
+        "Operating Margin",
+        format_percent(
+            stock.operating_margin * 100
+            if stock.operating_margin is not None
+            else None
+        ),
+    )
+
+    table.add_row(
+        "Gross Margin",
+        format_percent(
+            stock.gross_margin * 100
+            if stock.gross_margin is not None
+            else None
+        ),
+    )
+
+    table.add_row(
+        "Revenue Growth",
+        format_percent(
+            stock.revenue_growth * 100
+            if stock.revenue_growth is not None
+            else None
+        ),
+    )
+
+    table.add_row(
+        "Dividend Yield",
+        format_percent(
+            stock.dividend_yield * 100
+            if stock.dividend_yield is not None
+            else None
+        ),
+    )
+
+    console.print(
+        _responsive_panel(
+            table,
+            title="Key Metrics",
+            border_style="green",
+            padding=(1, 2),
+        )
+    )
+
+def show_business_summary(stock: StockInfo) -> None:
+    """Display company description."""
+
+    summary = stock.business_summary
+
+    if not summary:
+        summary = "Business summary unavailable."
+
+    summary = summary.strip()
+
+    if len(summary) > 700:
+        summary = summary[:700] + "..."
+
+    console.print(
+        _responsive_panel(
+            summary,
+            title="Business Summary",
+            border_style="cyan",
+            padding=(1, 2),
+        )
+    )
 
 
 def show_news(articles: Iterable[NewsArticle]) -> None:

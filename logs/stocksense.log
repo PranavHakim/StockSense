@@ -17,3 +17,12 @@ Traceback (most recent call last):
     selected_message = choice(available_messages or messages)
                        ^^^^^^
 NameError: name 'choice' is not defined
+2026-07-10 00:08:12,273 | ERROR | root | Unexpected Yahoo Finance error.
+Traceback (most recent call last):
+  File "C:\Users\prana\Documents\Codex\2026-07-06\you-are-a-senior-python-software\StockSense\main.py", line 208, in handle_stock_search
+    stock = fetch_stock_info(selected_company.yahoo_ticker)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\Documents\Codex\2026-07-06\you-are-a-senior-python-software\StockSense\stock.py", line 128, in fetch_stock_info
+    return StockInfo(
+           ^^^^^^^^^^
+TypeError: StockInfo.__init__() missing 17 required positional arguments: 'isin', 'ceo', 'address', 'phone', 'enterprise_value', 'trailing_pe', 'forward_pe', 'book_value', 'price_to_book', 'beta', 'return_on_equity', 'return_on_assets', 'profit_margin', 'operating_margin', 'gross_margin', 'revenue_growth', and 'dividend_yield'

@@ -28,43 +28,68 @@ def normalize_indian_ticker(user_input: str) -> str:
 
 
 def format_currency(value: Any, currency: str = "INR") -> str:
-    """Format a currency value safely."""
+    """Format currency using Indian numbering."""
+
     number = to_float(value)
+
     if number is None:
         return "N/A"
-    symbol = "Rs. " if currency == "INR" else f"{currency} "
-    return f"{symbol}{number:,.2f}"
+
+    symbol = "₹" if currency == "INR" else f"{currency} "
+
+    return f"{symbol}{format_indian_number(number)}"
 
 
 def format_large_number(value: Any) -> str:
-    """Format large values such as market cap in an Indian-friendly style."""
+    """Format market-cap style values using Indian numbering."""
+
     number = to_float(value)
+
     if number is None:
         return "N/A"
 
     abs_number = abs(number)
+
+    # 1 Lakh Crore = 1,000,000,000,000
+    if abs_number >= 1_000_000_000_000:
+        return f"₹{number / 1_000_000_000_000:.2f} Lakh Cr"
+
+    # 1 Crore = 10,000,000
     if abs_number >= 10_000_000:
-        return f"Rs. {number / 10_000_000:,.2f} Cr"
+        crores = number / 10_000_000
+        return f"₹{format_indian_number(crores)} Cr"
+
+    # 1 Lakh = 100,000
     if abs_number >= 100_000:
-        return f"Rs. {number / 100_000:,.2f} L"
-    return f"Rs. {number:,.2f}"
+        lakhs = number / 100_000
+        return f"₹{format_indian_number(lakhs)} Lakh"
+
+    return f"₹{format_indian_number(number)}"
 
 
 def format_percent(value: Any) -> str:
-    """Format a percentage value safely."""
+    """Format percentage values."""
+
     number = to_float(value)
+
     if number is None:
         return "N/A"
-    sign = "+" if number > 0 else ""
-    return f"{sign}{number:.2f}%"
+
+    if number > 0:
+        return f"+{number:.2f}%"
+
+    return f"{number:.2f}%"
 
 
 def format_plain_number(value: Any) -> str:
-    """Format an integer-like number safely."""
+    """Format whole numbers using Indian commas."""
+
     number = to_float(value)
+
     if number is None:
         return "N/A"
-    return f"{number:,.0f}"
+
+    return format_indian_number(int(number))
 
 
 def timestamp_for_filename() -> str:
@@ -80,3 +105,43 @@ def to_float(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+def format_indian_number(value: int | float | None) -> str:
+    """Format numbers using the Indian numbering system."""
+
+    if value is None:
+        return "N/A"
+
+    negative = value < 0
+    value = abs(value)
+
+    if isinstance(value, float):
+        integer, decimal = f"{value:.2f}".split(".")
+    else:
+        integer = str(int(value))
+        decimal = ""
+
+    if len(integer) <= 3:
+        result = integer
+    else:
+        last3 = integer[-3:]
+        rest = integer[:-3]
+
+        groups: list[str] = []
+
+        while len(rest) > 2:
+            groups.insert(0, rest[-2:])
+            rest = rest[:-2]
+
+        if rest:
+            groups.insert(0, rest)
+
+        result = ",".join(groups + [last3])
+
+    if decimal:
+        result += "." + decimal
+
+    if negative:
+        result = "-" + result
+
+    return result

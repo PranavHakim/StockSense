@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 import logging
 
-import yfinance as yf # type: ignore
+import yfinance as yf  # type: ignore
 
 
 # ============================================================
@@ -91,25 +91,30 @@ def fetch_market_overview() -> list[MarketIndex]:
     }
 
     try:
-        data = yf.download( # type: ignore
+        data = yf.download(  # type: ignore
             tickers=list(symbols.keys()),
-            period="2d",
-            progress=False,
+            period="5d",
+            interval="1d",
             group_by="ticker",
             auto_adjust=False,
-            threads=True,
+            progress=False,
+            threads=False,
         )
     except Exception:
         logging.exception("Failed to download market overview.")
         return []
 
     if data is None or data.empty:
+        logging.warning("Market overview returned an empty dataframe.")
         return []
 
     indices: list[MarketIndex] = []
 
     for symbol, name in symbols.items():
         try:
+            if symbol not in data.columns.get_level_values(0):
+                continue
+
             df: Any = data[symbol]
 
             closes = df["Close"].dropna()
@@ -121,7 +126,11 @@ def fetch_market_overview() -> list[MarketIndex]:
             previous = float(closes.iloc[-2])
 
             change = latest - previous
-            change_percent = (change / previous) * 100 if previous else 0.0
+            change_percent = (
+                (change / previous) * 100
+                if previous != 0
+                else 0.0
+            )
 
             indices.append(
                 MarketIndex(
@@ -133,8 +142,7 @@ def fetch_market_overview() -> list[MarketIndex]:
             )
 
         except Exception:
-            logging.exception("Failed to fetch %s", symbol)
-            continue
+            logging.exception("Failed to process %s", symbol)
 
     return indices
 
@@ -150,8 +158,8 @@ def fetch_market_movers() -> tuple[
 ]:
     """
     Returns:
-        Top Gainers,
-        Top Losers,
+        Top Gainers
+        Top Losers
         Most Active
     """
 
@@ -163,7 +171,8 @@ def fetch_market_movers() -> tuple[
 # ============================================================
 
 def fetch_global_indices() -> list[MarketIndex]:
-    """TODO:
+    """
+    TODO:
     - Dow Jones
     - NASDAQ
     - S&P 500
@@ -179,7 +188,8 @@ def fetch_global_indices() -> list[MarketIndex]:
 # ============================================================
 
 def fetch_commodities() -> list[Commodity]:
-    """TODO:
+    """
+    TODO:
     - Gold
     - Silver
     - Crude Oil
@@ -193,7 +203,8 @@ def fetch_commodities() -> list[Commodity]:
 # ============================================================
 
 def fetch_currency_rates() -> list[CurrencyRate]:
-    """TODO:
+    """
+    TODO:
     - USD/INR
     - EUR/INR
     """
@@ -206,7 +217,8 @@ def fetch_currency_rates() -> list[CurrencyRate]:
 # ============================================================
 
 def fetch_sector_performance() -> list[SectorPerformance]:
-    """TODO:
+    """
+    TODO:
     Sector-wise performance.
     """
 

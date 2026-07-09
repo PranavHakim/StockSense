@@ -36,6 +36,9 @@ from display import (
     show_footer,
     show_company_matches,
     show_session_statistics,
+    show_company_profile,
+    show_business_summary,
+    show_financial_metrics,
 )
 from export import export_result_to_excel
 from news import NewsArticle, NewsError, fetch_stock_news
@@ -213,6 +216,9 @@ def handle_stock_search(
     show_success("Stock found.")
     show_success("Data loaded successfully.")
     show_stock_info(stock)
+    show_company_profile(stock)
+    show_financial_metrics(stock)
+    show_business_summary(stock)
 
     add_to_search_history(stock.company_name)
 
