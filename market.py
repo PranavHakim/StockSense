@@ -105,7 +105,6 @@ def fetch_market_overview() -> list[MarketIndex]:
         return []
 
     if data is None or data.empty:
-        logging.warning("Market overview returned an empty dataframe.")
         return []
 
     indices: list[MarketIndex] = []
@@ -126,11 +125,7 @@ def fetch_market_overview() -> list[MarketIndex]:
             previous = float(closes.iloc[-2])
 
             change = latest - previous
-            change_percent = (
-                (change / previous) * 100
-                if previous != 0
-                else 0.0
-            )
+            change_percent = (change / previous) * 100 if previous else 0.0
 
             indices.append(
                 MarketIndex(
@@ -142,74 +137,9 @@ def fetch_market_overview() -> list[MarketIndex]:
             )
 
         except Exception:
-            logging.exception("Failed to process %s", symbol)
+            logging.exception("Failed to fetch %s", symbol)
 
     return indices
-
-
-# ============================================================
-# Market Movers
-# ============================================================
-
-def fetch_market_movers() -> tuple[
-    list[MarketMover],
-    list[MarketMover],
-    list[MarketMover],
-]:
-    """
-    Returns:
-        Top Gainers
-        Top Losers
-        Most Active
-    """
-
-    return [], [], []
-
-
-# ============================================================
-# Global Indices
-# ============================================================
-
-def fetch_global_indices() -> list[MarketIndex]:
-    """
-    TODO:
-    - Dow Jones
-    - NASDAQ
-    - S&P 500
-    - Nikkei
-    - FTSE
-    """
-
-    return []
-
-
-# ============================================================
-# Commodities
-# ============================================================
-
-def fetch_commodities() -> list[Commodity]:
-    """
-    TODO:
-    - Gold
-    - Silver
-    - Crude Oil
-    """
-
-    return []
-
-
-# ============================================================
-# Currency
-# ============================================================
-
-def fetch_currency_rates() -> list[CurrencyRate]:
-    """
-    TODO:
-    - USD/INR
-    - EUR/INR
-    """
-
-    return []
 
 
 # ============================================================
