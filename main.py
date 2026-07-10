@@ -9,7 +9,7 @@ import webbrowser
 from pathlib import Path
 from datetime import datetime
 from market import fetch_market_overview
-
+from rich.prompt import Prompt
 from display import show_market_overview
 
 from requests import RequestException
@@ -215,31 +215,108 @@ def handle_stock_search(
 
     show_success("Stock found.")
     show_success("Data loaded successfully.")
-    show_stock_info(stock)
-    show_company_profile(stock)
-    show_financial_metrics(stock)
-    show_business_summary(stock)
 
     add_to_search_history(stock.company_name)
 
-    article_count = ask_article_count(default=10)
-    articles: list[NewsArticle] = []
     try:
-        with console.status("Fetching latest data...", spinner="dots"):
-            articles = fetch_stock_news(stock.company_name, article_count)
-    except NewsError as exc:
-        logging.exception("NewsAPI error.")
-        show_error(str(exc))
-    except RequestException:
-        logging.exception("News request failed.")
-        show_error("No internet connection. Could not fetch news.")
-    except Exception as exc:
-        logging.exception("Unexpected news error.")
-        show_error(f"NewsAPI error: {exc}")
+        return company_menu(stock, [])
+    except StopIteration:
+        return stock, []
 
-    show_news(articles)
-    open_selected_article(articles)
-    return stock, articles
+def company_menu(
+    stock: StockInfo,
+    previous_news: list[NewsArticle],
+) -> tuple[StockInfo, list[NewsArticle]]:
+
+    while True:
+
+        console.clear()
+
+        console.rule(f"[bold cyan]{stock.company_name}")
+
+        console.print(
+            "[1] Overview\n"
+            "[2] Company Profile\n"
+            "[3] Financial Metrics\n"
+            "[4] Business Summary\n"
+            "[5] Latest News\n"
+            "[6] Export Report\n"
+            "[7] Back to Main Menu\n"
+        )
+
+        choice = Prompt.ask(
+            "Select option",
+            choices=["1","2","3","4","5","6","7"],
+        )
+
+        if choice == "1":
+            console.clear()
+            show_stock_info(stock)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "2":
+            console.clear()
+            show_company_profile(stock)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "3":
+            console.clear()
+            show_financial_metrics(stock)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "4":
+            console.clear()
+            show_business_summary(stock)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "5":
+
+            console.clear()
+
+            if not previous_news:
+
+                count = ask_article_count(default=10)
+
+                try:
+                    with console.status(
+                        "Fetching latest news...",
+                        spinner="dots",
+                    ):
+
+                        previous_news = fetch_stock_news(
+                            stock.company_name,
+                            count,
+                            stock.ticker,
+                        )
+
+                except NewsError as exc:
+                    show_error(str(exc))
+                    console.input("\nPress Enter to return...")
+                    continue
+
+                except RequestException:
+                    show_error("No internet connection.")
+                    console.input("\nPress Enter to return...")
+                    continue
+
+            show_news(previous_news)
+
+            open_selected_article(previous_news)
+
+            console.input("\nPress Enter to return...")
+
+        elif choice == "6":
+
+            handle_export(
+                stock,
+                previous_news,
+            )
+
+            console.input("\nPress Enter to return...")
+
+        elif choice == "7":
+
+            raise StopIteration
 
 
 def select_company(

@@ -476,29 +476,70 @@ def show_business_summary(stock: StockInfo) -> None:
 
 
 def show_news(articles: Iterable[NewsArticle]) -> None:
-    """Display news articles."""
+    """Display latest news articles."""
+
     article_list = list(articles)
+
     if not article_list:
-        console.print(_responsive_panel("No recent news found.", border_style="yellow"))
+        console.print(
+            _responsive_panel(
+                "No news articles found for this company.",
+                border_style="yellow",
+            )
+        )
         return
 
-    table = Table(title="Latest Stock News", title_style="bold bright_white")
+    table = Table(
+        title=f"📰 Latest News ({len(article_list)})",
+        title_style="bold bright_white",
+        show_lines=True,
+    )
+
     table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
-    table.add_column("Published Time", style="bright_black", no_wrap=True)
-    table.add_column("Source", style="cyan")
+    table.add_column("When", no_wrap=True)
+    table.add_column("Published", style="bright_black", no_wrap=True)
+    table.add_column("Source", style="cyan", no_wrap=True)
     table.add_column("Headline", style="white")
-    table.add_column("URL", style="blue")
 
     for index, article in enumerate(article_list, start=1):
+
+        if "minute" in article.relative_time or "hour" in article.relative_time:
+            when = f"[bold green]{article.relative_time}[/bold green]"
+
+        elif article.relative_time == "Yesterday":
+            when = f"[bold yellow]{article.relative_time}[/bold yellow]"
+
+        elif "day" in article.relative_time:
+            when = f"[cyan]{article.relative_time}[/cyan]"
+
+        elif "week" in article.relative_time:
+            when = f"[magenta]{article.relative_time}[/magenta]"
+
+        elif "month" in article.relative_time:
+            when = f"[bright_blue]{article.relative_time}[/bright_blue]"
+
+        else:
+            when = f"[bright_black]{article.relative_time}[/bright_black]"
+
+        headline = article.headline
+
+        if len(headline) > 90:
+            headline = headline[:87] + "..."
+
         table.add_row(
             str(index),
+            when,
             article.published_time,
             article.source,
-            article.headline,
-            article.url,
+            headline,
         )
 
-    console.print(_responsive_panel(table, border_style="magenta"))
+    console.print(
+        _responsive_panel(
+            table,
+            border_style="magenta",
+        )
+    )
 
 def show_market_overview(indices: list[MarketIndex]) -> None:
     """Display the Market Overview dashboard."""
