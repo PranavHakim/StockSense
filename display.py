@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import random
 from collections.abc import Iterable
 from datetime import datetime, time, timedelta, timezone
-import random   
 
 from rich.align import Align
 from rich.console import Console
@@ -12,13 +12,15 @@ from rich.panel import Panel
 from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 from rich.text import Text
+
+from market import MarketIndex
+from metadata import APP_VERSION
 from news import NewsArticle
 from search import ListedCompany
 from stock import StockInfo
-from market import MarketIndex
 from utils import (
     format_currency,
-    format_large_number,                                                                         
+    format_large_number,
     format_percent,
     format_plain_number,
 )
@@ -30,46 +32,43 @@ _last_loading_message: str | None = None
 
 LOADING_MESSAGES = {
     "Investing Tips": [
-        "💡 Diversify your portfolio to reduce risk.",
-        "💡 Avoid chasing every market move.",
-        "💡 Review fundamentals before buying.",
-        "💡 Patience often beats panic.",
+        "Tip: Diversify your portfolio to reduce risk.",
+        "Tip: Avoid chasing every market move.",
+        "Tip: Review fundamentals before buying.",
+        "Tip: Patience often beats panic.",
     ],
     "StockSense Tips": [
-        '💡 Search using partial company names like "tata".',
-        "💡 Try ticker symbols when company names are broad.",
-        "💡 Export results after checking news.",
-        "💡 Use short keywords for faster matches.",
+        'Tip: Search using partial company names like "tata".',
+        "Tip: Try ticker symbols when company names are broad.",
+        "Tip: Export results after checking news.",
+        "Tip: Use short keywords for faster matches.",
     ],
     "Fun Loading Messages": [
-        "📈 Bulls and bears are fighting...",
-        "📡 Contacting market servers...",
-        "☕ Brewing fresh stock prices...",
-        "📊 Reading the market pulse...",
+        "Bulls and bears are fighting...",
+        "Contacting market servers...",
+        "Brewing fresh stock prices...",
+        "Reading the market pulse...",
     ],
     "Dashboard Tips": [
-    "💡 Use stock tickers for faster searches.",
-    "💡 Select the correct exchange before searching.",
-    "💡 Press Refresh Dashboard to update the time.",
-    "💡 Export your last search with Option 2.",
-    "💡 Use Session Statistics to track your research.",
-    "💡 StockSense is a research tool, not financial advice.",
-    "💡 Exact ticker symbols usually return the best result.",
-    "💡 Try shorter keywords for broader matches.",
-    "💡 Search by company name or ticker.",
-    "💡 More features are coming in v0.2.",
+        "Tip: Use stock tickers for faster searches.",
+        "Tip: Select the correct exchange before searching.",
+        "Tip: Press Refresh Dashboard to update the time.",
+        "Tip: Export your last search with Option 2.",
+        "Tip: Use Session Statistics to track your research.",
+        "Tip: StockSense is a research tool, not financial advice.",
+        "Tip: Exact ticker symbols usually return the best result.",
+        "Tip: Try shorter keywords for broader matches.",
+        "Tip: Search by company name or ticker.",
     ],
 }
 
 
 def show_header() -> None:
     """Display the StockSense header."""
-    title = Text("STOCKSENSE v1.0", style="bold bright_cyan")
+    title = Text(f"STOCKSENSE {APP_VERSION}", style="bold bright_cyan")
     subtitle = Text("Indian Stock Intelligence Terminal", style="bright_black")
     local_now = datetime.now().astimezone()
     ist_now = datetime.now(IST)
-    local_time = _format_local_time(local_now)
-    market_status = _get_market_status(ist_now)
 
     console.print(
         _responsive_panel(
@@ -79,9 +78,9 @@ def show_header() -> None:
                     "\n",
                     subtitle,
                     "\n\n",
-                    Text(local_time, style="bright_white"),
+                    Text(_format_local_time(local_now), style="bright_white"),
                     "\n",
-                    market_status,
+                    _get_market_status(ist_now),
                 )
             ),
             border_style="bright_cyan",
@@ -95,31 +94,21 @@ def show_main_menu() -> None:
     table = Table(show_header=False, box=None, padding=(0, 3))
     table.add_column("Option", style="bold yellow", justify="right", no_wrap=True)
     table.add_column("Action", style="white")
-
     table.add_row("[bold bright_yellow][1][/bold bright_yellow]", "Search Stock")
-
     table.add_row(
         "[bold bright_yellow][2][/bold bright_yellow]",
         "Export Previous Result",
     )
-
     table.add_row("[bold bright_yellow][3][/bold bright_yellow]", "About")
-
     table.add_row(
         "[bold bright_yellow][4][/bold bright_yellow]",
         "Refresh Dashboard",
     )
-
     table.add_row(
         "[bold bright_yellow][5][/bold bright_yellow]",
         "Session Statistics",
     )
-
-    table.add_row(
-        "[bold bright_yellow][6][/bold bright_yellow]",
-        "Exit",
-    )
-
+    table.add_row("[bold bright_yellow][6][/bold bright_yellow]", "Exit")
     console.print(
         _responsive_panel(
             Align.center(table),
@@ -128,13 +117,13 @@ def show_main_menu() -> None:
         )
     )
 
+
 def ask_menu_choice() -> int:
     """Ask the user for a menu choice."""
     choice = IntPrompt.ask(
         "[bold bright_cyan]Select an option[/bold bright_cyan]",
         choices=["1", "2", "3", "4", "5", "6"],
     )
-
     labels = {
         1: "Search Stock",
         2: "Export Previous Result",
@@ -143,46 +132,31 @@ def ask_menu_choice() -> int:
         5: "Session Statistics",
         6: "Exit",
     }
-
-    console.print(
-        f"[bold green]✓ Selected [{choice}] {labels[choice]}[/bold green]"
-    )
-
+    console.print(f"[bold green]OK Selected [{choice}] {labels[choice]}[/bold green]")
     return choice
 
 
 def ask_exchange() -> int:
     """Ask the user which exchange to search."""
-
     console.print(
         _responsive_panel(
-            "[1] NSE\n"
-            "[2] BSE",
+            "[1] NSE\n[2] BSE",
             title="Select Exchange",
             border_style="bright_blue",
         )
     )
-
     choice = IntPrompt.ask(
         "[bold bright_cyan]Select Exchange[/bold bright_cyan]",
         choices=["1", "2"],
     )
-
-    labels = {
-        1: "NSE",
-        2: "BSE",
-    }
-
+    labels = {1: "NSE", 2: "BSE"}
     console.print(f"[bold green]Exchange Selected: {labels[choice]}[/bold green]")
-
     return choice
 
 
 def ask_stock_name(examples: list[str]) -> str:
     """Ask for a stock name."""
-
     show_search_examples(examples)
-
     return Prompt.ask("Enter company name or ticker").strip()
 
 
@@ -205,7 +179,6 @@ def build_loading_message(action: str) -> str:
 
 def show_search_examples(examples: list[str]) -> None:
     """Display sample searches before prompting the user."""
-
     console.print(
         _responsive_panel(
             "\n".join(examples),
@@ -291,67 +264,30 @@ def show_stock_info(stock: StockInfo) -> None:
     table.add_row("Exchange", stock.exchange)
     console.print(_responsive_panel(table, border_style="bright_blue"))
 
+
 def show_company_profile(stock: StockInfo) -> None:
     """Display detailed company information."""
-
     table = Table.grid(padding=(0, 2))
     table.add_column(style="cyan", justify="right")
     table.add_column()
-
-    headquarters = ", ".join(
-        part for part in [stock.city, stock.country] if part
-    )
+    headquarters = ", ".join(part for part in [stock.city, stock.country] if part)
 
     table.add_row("Name", stock.company_name)
     table.add_row("Ticker", stock.ticker)
     table.add_row("Exchange", stock.exchange)
     table.add_row("ISIN", stock.isin or "N/A")
-
     table.add_section()
-
     table.add_row("Sector", stock.sector or "N/A")
     table.add_row("Industry", stock.industry or "N/A")
-    table.add_row(
-        "Market Cap Category",
-        stock.market_cap_category or "N/A",
-    )
-
-    table.add_row(
-        "Market Cap",
-        format_large_number(stock.market_cap),
-    )
-
-    table.add_row(
-        "Enterprise Value",
-        format_large_number(stock.enterprise_value),
-    )
-
+    table.add_row("Market Cap Category", stock.market_cap_category or "N/A")
+    table.add_row("Market Cap", format_large_number(stock.market_cap))
+    table.add_row("Enterprise Value", format_large_number(stock.enterprise_value))
     table.add_section()
-
-    table.add_row(
-        "Employees",
-        format_plain_number(stock.employees),
-    )
-
-    table.add_row(
-        "Headquarters",
-        headquarters or "N/A",
-    )
-
-    table.add_row(
-        "Phone",
-        stock.phone or "N/A",
-    )
-
-    table.add_row(
-        "Website",
-        stock.website or "N/A",
-    )
-
-    table.add_row(
-        "CEO",
-        stock.ceo or "N/A",
-    )
+    table.add_row("Employees", format_plain_number(stock.employees))
+    table.add_row("Headquarters", headquarters or "N/A")
+    table.add_row("Phone", stock.phone or "N/A")
+    table.add_row("Website", stock.website or "N/A")
+    table.add_row("CEO", stock.ceo or "N/A")
 
     console.print(
         _responsive_panel(
@@ -362,9 +298,9 @@ def show_company_profile(stock: StockInfo) -> None:
         )
     )
 
+
 def show_financial_metrics(stock: StockInfo) -> None:
     """Display valuation and profitability metrics."""
-
     table = Table.grid(padding=(0, 2))
     table.add_column(style="cyan", justify="right")
     table.add_column()
@@ -372,76 +308,17 @@ def show_financial_metrics(stock: StockInfo) -> None:
     table.add_row("PE Ratio", str(stock.trailing_pe or "N/A"))
     table.add_row("Forward PE", str(stock.forward_pe or "N/A"))
     table.add_row("Beta", str(stock.beta or "N/A"))
-
     table.add_section()
-
     table.add_row("Book Value", str(stock.book_value or "N/A"))
     table.add_row("Price / Book", str(stock.price_to_book or "N/A"))
-
     table.add_section()
-
-    table.add_row(
-        "ROE",
-        format_percent(
-            stock.return_on_equity * 100
-            if stock.return_on_equity is not None
-            else None
-        ),
-    )
-
-    table.add_row(
-        "ROA",
-        format_percent(
-            stock.return_on_assets * 100
-            if stock.return_on_assets is not None
-            else None
-        ),
-    )
-
-    table.add_row(
-        "Profit Margin",
-        format_percent(
-            stock.profit_margin * 100
-            if stock.profit_margin is not None
-            else None
-        ),
-    )
-
-    table.add_row(
-        "Operating Margin",
-        format_percent(
-            stock.operating_margin * 100
-            if stock.operating_margin is not None
-            else None
-        ),
-    )
-
-    table.add_row(
-        "Gross Margin",
-        format_percent(
-            stock.gross_margin * 100
-            if stock.gross_margin is not None
-            else None
-        ),
-    )
-
-    table.add_row(
-        "Revenue Growth",
-        format_percent(
-            stock.revenue_growth * 100
-            if stock.revenue_growth is not None
-            else None
-        ),
-    )
-
-    table.add_row(
-        "Dividend Yield",
-        format_percent(
-            stock.dividend_yield * 100
-            if stock.dividend_yield is not None
-            else None
-        ),
-    )
+    table.add_row("ROE", _format_ratio_percent(stock.return_on_equity))
+    table.add_row("ROA", _format_ratio_percent(stock.return_on_assets))
+    table.add_row("Profit Margin", _format_ratio_percent(stock.profit_margin))
+    table.add_row("Operating Margin", _format_ratio_percent(stock.operating_margin))
+    table.add_row("Gross Margin", _format_ratio_percent(stock.gross_margin))
+    table.add_row("Revenue Growth", _format_ratio_percent(stock.revenue_growth))
+    table.add_row("Dividend Yield", _format_ratio_percent(stock.dividend_yield))
 
     console.print(
         _responsive_panel(
@@ -452,16 +329,10 @@ def show_financial_metrics(stock: StockInfo) -> None:
         )
     )
 
+
 def show_business_summary(stock: StockInfo) -> None:
     """Display company description."""
-
-    summary = stock.business_summary
-
-    if not summary:
-        summary = "Business summary unavailable."
-
-    summary = summary.strip()
-
+    summary = (stock.business_summary or "Business summary unavailable.").strip()
     if len(summary) > 700:
         summary = summary[:700] + "..."
 
@@ -477,9 +348,7 @@ def show_business_summary(stock: StockInfo) -> None:
 
 def show_news(articles: Iterable[NewsArticle]) -> None:
     """Display latest news articles."""
-
     article_list = list(articles)
-
     if not article_list:
         console.print(
             _responsive_panel(
@@ -490,11 +359,10 @@ def show_news(articles: Iterable[NewsArticle]) -> None:
         return
 
     table = Table(
-        title=f"📰 Latest News ({len(article_list)})",
+        title=f"Latest News ({len(article_list)})",
         title_style="bold bright_white",
         show_lines=True,
     )
-
     table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
     table.add_column("When", no_wrap=True)
     table.add_column("Published", style="bright_black", no_wrap=True)
@@ -502,48 +370,22 @@ def show_news(articles: Iterable[NewsArticle]) -> None:
     table.add_column("Headline", style="white")
 
     for index, article in enumerate(article_list, start=1):
-
-        if "minute" in article.relative_time or "hour" in article.relative_time:
-            when = f"[bold green]{article.relative_time}[/bold green]"
-
-        elif article.relative_time == "Yesterday":
-            when = f"[bold yellow]{article.relative_time}[/bold yellow]"
-
-        elif "day" in article.relative_time:
-            when = f"[cyan]{article.relative_time}[/cyan]"
-
-        elif "week" in article.relative_time:
-            when = f"[magenta]{article.relative_time}[/magenta]"
-
-        elif "month" in article.relative_time:
-            when = f"[bright_blue]{article.relative_time}[/bright_blue]"
-
-        else:
-            when = f"[bright_black]{article.relative_time}[/bright_black]"
-
         headline = article.headline
-
         if len(headline) > 90:
             headline = headline[:87] + "..."
-
         table.add_row(
             str(index),
-            when,
+            _style_relative_time(article.relative_time),
             article.published_time,
             article.source,
             headline,
         )
 
-    console.print(
-        _responsive_panel(
-            table,
-            border_style="magenta",
-        )
-    )
+    console.print(_responsive_panel(table, border_style="magenta"))
+
 
 def show_market_overview(indices: list[MarketIndex]) -> None:
     """Display the Market Overview dashboard."""
-
     if not indices:
         console.print(
             _responsive_panel(
@@ -556,15 +398,9 @@ def show_market_overview(indices: list[MarketIndex]) -> None:
         return
 
     rows: list[str] = []
-
     for index in indices:
-        if index.change >= 0:
-            arrow = "▲"
-            color = "green"
-        else:
-            arrow = "▼"
-            color = "red"
-
+        arrow = "UP" if index.change >= 0 else "DOWN"
+        color = "green" if index.change >= 0 else "red"
         rows.append(
             f"{index.name:<14}"
             f"[{color}]{arrow} {index.value:>10,.2f}[/]   "
@@ -576,11 +412,10 @@ def show_market_overview(indices: list[MarketIndex]) -> None:
         + "\n\n"
         + "[bright_black]Market data updates when the dashboard refreshes.[/bright_black]"
     )
-
     console.print(
         _responsive_panel(
             panel,
-            title=" Market Overview",
+            title="Market Overview",
             border_style="bright_blue",
             padding=(1, 3),
         )
@@ -614,105 +449,32 @@ def ask_article_to_open(article_count: int) -> int | None:
 
 def show_about() -> None:
     """Display application information."""
-
     about_text = (
-        "══════════════════════════════════════════════════════════════\n"
-        "                     ABOUT STOCKSENSE\n"
-        "══════════════════════════════════════════════════════════════\n\n"
-
-        "📈 StockSense\n"
-        "Version : v0.2.0-dev\n"
-        "Build   : Search & UI\n\n"
-
+        "ABOUT STOCKSENSE\n\n"
+        f"StockSense {APP_VERSION}\n"
+        "Indian financial research and learning terminal.\n\n"
         "Developer\n"
-        "──────────────\n"
         "Pranav Vishal Hakim\n\n"
-
-        "Powered by\n"
-        "☕ Coffee\n"
-        "🐍 Python\n"
-        "🧠 Questionable Decisions\n\n"
-
         "Mission\n"
-        "──────────────\n"
-        "StockSense is an Indian financial research and\n"
-        "learning platform designed to help users understand\n"
-        "the market before making investment decisions.\n\n"
-
-        "This project focuses on research, education,\n"
-        "analytics and financial tools —\n"
+        "StockSense helps users research Indian listed companies faster. "
+        "It focuses on research, education, analytics and financial tools, "
         "not stock recommendations or trading.\n\n"
-
         "Current Modules\n"
-        "──────────────\n"
-        "✅ Stock Search\n"
-        "✅ Company Database\n"
-        "🚧 Smart Search\n"
-        "🚧 Better UI\n"
-        "⬜ Market News\n"
-        "⬜ Charts\n"
-        "⬜ AI Research\n"
-        "⬜ Mutual Funds\n"
-        "⬜ Personal Finance\n\n"
-
+        "[OK] Stock Search\n"
+        "[OK] Company Database\n"
+        "[OK] Smart Search\n"
+        "[OK] Market Dashboard\n"
+        "[OK] Latest News\n"
+        "[OK] Excel Reports\n\n"
         "Technology\n"
-        "──────────────\n"
-        "🐍 Python\n"
-        "📈 yFinance\n"
-        "🎨 Rich\n"
-        "🌐 Requests\n"
-        "📊 OpenPyXL\n"
-        "📦 PyInstaller\n\n"
-
-        "Powered by\n"
-        "──────────────\n"
-        "☕ Coffee\n"
-        "🐛 Bugs\n"
-        "😅 Stack Overflow\n"
-        "🔍 Countless Google Searches\n"
-        "🧪 Trial & Error\n\n"
-
-        "Project Status\n"
-        "──────────────\n"
-        "🚧 Active Development\n\n"
-
-        "Repository\n"
-        "──────────────\n"
-        "github.com/PranavHakim/StockSense\n\n"
-
-        "Project Journey\n"
-        "──────────────\n"
-        "✅ v0.1 Stable\n"
-        "🚧 v0.2 Search & UI\n"
-        "⬜ v0.3 Market News\n"
-        "⬜ v0.4 Charts\n"
-        "⬜ v0.5 Watchlists\n"
-        "⬜ v0.6 Company Intelligence\n"
-        "⬜ v0.7 Terminal Pro\n"
-        "⬜ v0.8 GUI\n"
-        "⬜ v0.9 AI Research\n"
-        "🚀 v1.0 Public Release\n\n"
-
+        "Python, yfinance, Rich, Requests, Pandas, OpenPyXL, PyInstaller\n\n"
         "Disclaimer\n"
-        "──────────────\n"
-        "StockSense is a research and educational tool.\n\n"
-
-        "It does NOT provide financial advice,\n"
-        "investment recommendations or\n"
-        "buy/sell signals.\n\n"
-
+        "StockSense is a research and educational tool. It does not provide "
+        "financial advice, investment recommendations or buy/sell signals.\n"
         "Always do your own research before investing.\n\n"
-
-        "══════════════════════════════════════════════════════════════\n\n"
-
-        "Research • Learn • Decide • Repeat\n\n"
-
-        "──────────────────────────────────────────────────────────────\n\n"
-
-        "Made with curiosity by\n"
-        "Pranav Vishal Hakim\n\n"
-
-        "© 2026 StockSense"
+        "Research | Learn | Decide | Repeat\n\n"
+        "Made with curiosity by Pranav Vishal Hakim\n"
+        "Copyright 2026 StockSense"
     )
 
     console.print(
@@ -723,12 +485,9 @@ def show_about() -> None:
             padding=(1, 4),
         )
     )
-
-    console.print("\n[bright_black]↩ Press Enter to return...[/bright_black]")
+    console.print("\n[bright_black]Press Enter to return...[/bright_black]")
     input()
 
-
-from datetime import datetime
 
 def show_session_statistics(
     session_start: datetime,
@@ -738,42 +497,25 @@ def show_session_statistics(
     search_history: list[str],
 ) -> None:
     """Display session statistics."""
-
-    runtime = datetime.now() - session_start
-    runtime = str(runtime).split(".")[0]
-    
+    runtime = str(datetime.now() - session_start).split(".")[0]
     history = "\n".join(
-        f"{i}. {company}"
-        for i, company in enumerate(search_history, start=1)
+        f"{index}. {company}"
+        for index, company in enumerate(search_history, start=1)
     )
-    
     if not history:
         history = "No searches yet."
 
     stats = (
-        "══════════════════════════════════════════════════════════════\n"
-        "                  SESSION STATISTICS\n"
-        "══════════════════════════════════════════════════════════════\n\n"
-
-        f"Session Started : {session_start.strftime('%d %b %Y %I:%M:%S %p')}\n\n"
-
-        f"Running Time    : {runtime}\n\n"
-
+        "SESSION STATISTICS\n\n"
+        f"Session Started : {session_start.strftime('%d %b %Y %I:%M:%S %p')}\n"
+        f"Running Time    : {runtime}\n"
         f"Searches        : {search_count}\n"
-
         f"Companies Viewed: {company_count}\n"
-
         f"Excel Exports   : {export_count}\n\n"
-
         "Search History\n"
-        
-        "────────────────────────────────────────────\n"
-        
+        "--------------\n"
         f"{history}\n\n"
-
-        "══════════════════════════════════════════════════════════════\n\n"
-
-        "Research • Learn • Decide • Repeat"
+        "Research | Learn | Decide | Repeat"
     )
 
     console.print(
@@ -784,34 +526,33 @@ def show_session_statistics(
             padding=(1, 4),
         )
     )
-
-    console.print("\n[bright_black]↩ Press Enter to return...[/bright_black]")
+    console.print("\n[bright_black]Press Enter to return...[/bright_black]")
     input()
+
 
 def show_success(message: str) -> None:
     """Display a success message."""
-    console.print(f"[bold green]✓ {message}[/bold green]")
+    console.print(f"[bold green]OK {message}[/bold green]")
 
 
 def show_error(message: str) -> None:
     """Display an error message."""
-    console.print(f"[bold red]✗ {message}[/bold red]")
+    console.print(f"[bold red]ERROR {message}[/bold red]")
+
 
 def show_no_results(query: str, suggestions: list[str]) -> None:
     """Display a friendly search failure panel."""
-
     text = (
         f"[red]No results found for:[/red] [bold]{query}[/bold]\n\n"
         "[yellow]Possible reasons:[/yellow]\n"
-        " • Typing mistake\n"
-        " • Wrong exchange selected\n"
-        " • Company isn't listed\n"
+        "- Typing mistake\n"
+        "- Wrong exchange selected\n"
+        "- Company is not listed\n"
     )
-
     if suggestions:
         text += "\n[green]Did you mean?[/green]\n"
         for company in suggestions:
-            text += f" • {company}\n"
+            text += f"- {company}\n"
 
     console.print(
         _responsive_panel(
@@ -822,6 +563,7 @@ def show_no_results(query: str, suggestions: list[str]) -> None:
         )
     )
 
+
 def show_warning(message: str) -> None:
     """Display a warning message."""
     console.print(f"[bold yellow]Note:[/bold yellow] {message}")
@@ -830,13 +572,13 @@ def show_warning(message: str) -> None:
 def show_footer() -> None:
     """Display the application footer."""
     rule_width = _terminal_width()
-    rule = "─" * rule_width
+    rule = "-" * rule_width
     if rule_width >= 72:
-        footer_text = "StockSense v1.0 | Built with Python | Made by Pranav Hakim"
+        footer_text = f"StockSense {APP_VERSION} | Built with Python | Made by Pranav Hakim"
     elif rule_width >= 44:
-        footer_text = "StockSense v1.0 | Python | Pranav Hakim"
+        footer_text = f"StockSense {APP_VERSION} | Python | Pranav Hakim"
     else:
-        footer_text = "StockSense v1.0"
+        footer_text = f"StockSense {APP_VERSION}"
     console.print(f"\n[bright_black]{rule}[/bright_black]")
     console.print(Align.center(f"[bright_black]{footer_text}[/bright_black]"))
     console.print(f"[bright_black]{rule}[/bright_black]")
@@ -844,23 +586,16 @@ def show_footer() -> None:
 
 def show_dashboard_tip() -> None:
     """Display a random dashboard tip."""
-
     tip = random.choice(LOADING_MESSAGES["Dashboard Tips"])
-
-    console.print(
-        Align.center(
-            f"[bold bright_blue]{tip}[/bold bright_blue]"
-        )
-    )
+    console.print(Align.center(f"[bold bright_blue]{tip}[/bold bright_blue]"))
 
 
 def show_exit_message() -> None:
     """Display the closing message."""
     console.print(
         "\n[bold green]Thank you for using StockSense.[/bold green]\n\n"
-        "May your portfolio stay green. 📈\n\n"
-        "Made with ❤️ (and questionable stock knowledge)\n"
-        "by Pranav Hakim."
+        "May your portfolio stay green.\n\n"
+        "Made with care and questionable stock knowledge by Pranav Hakim."
     )
 
 
@@ -872,8 +607,8 @@ def _get_market_status(now: datetime) -> Text:
     is_open = is_weekday and market_open <= now.time() <= market_close
 
     if is_open:
-        return Text("Market Status: 🟢 OPEN", style="bold green")
-    return Text("Market Status: 🔴 CLOSED", style="bold red")
+        return Text("Market Status: OPEN", style="bold green")
+    return Text("Market Status: CLOSED", style="bold red")
 
 
 def _terminal_width() -> int:
@@ -883,7 +618,7 @@ def _terminal_width() -> int:
 
 def _responsive_panel(*args: object, **kwargs: object) -> Panel:
     """Create a panel that scales to the current terminal width."""
-    return Panel(*args, width=_terminal_width(), **kwargs) # type: ignore
+    return Panel(*args, width=_terminal_width(), **kwargs)
 
 
 def _format_local_time(local_now: datetime) -> str:
@@ -891,3 +626,23 @@ def _format_local_time(local_now: datetime) -> str:
     if _terminal_width() < 72:
         return local_now.strftime("%d %b, %I:%M %p")
     return local_now.strftime("%d %b %Y, %I:%M:%S %p %Z")
+
+
+def _format_ratio_percent(value: float | None) -> str:
+    """Format ratio fields that are represented as decimals."""
+    return format_percent(value * 100 if value is not None else None)
+
+
+def _style_relative_time(relative_time: str) -> str:
+    """Style relative news time without changing content."""
+    if "minute" in relative_time or "hour" in relative_time:
+        return f"[bold green]{relative_time}[/bold green]"
+    if relative_time == "Yesterday":
+        return f"[bold yellow]{relative_time}[/bold yellow]"
+    if "day" in relative_time:
+        return f"[cyan]{relative_time}[/cyan]"
+    if "week" in relative_time:
+        return f"[magenta]{relative_time}[/magenta]"
+    if "month" in relative_time:
+        return f"[bright_blue]{relative_time}[/bright_blue]"
+    return f"[bright_black]{relative_time}[/bright_black]"

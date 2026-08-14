@@ -1,289 +1,131 @@
-<p align="center">
-  <img src="assets/banner.png" alt="StockSense Banner">
-</p>
+# StockSense v0.2.1
 
-<h1 align="center">📈 StockSense</h1>
+StockSense is a Python terminal application for researching Indian listed
+companies. It searches a local NSE/BSE company database, fetches market data
+from Yahoo Finance, fetches company news from NewsAPI, and exports research
+reports to Excel.
 
-<p align="center">
-<b>Indian Stock Market Research Companion</b>
-</p>
+StockSense is a research and learning tool. It does not provide financial
+advice, investment recommendations, or buy/sell signals.
 
-<p align="center">
-Research • Learn • Decide • Repeat
-</p>
+## Features
 
----
+- NSE and BSE company search
+- Exchange selection
+- Partial company-name and ticker matching
+- Search suggestions for misspelled queries
+- Live stock information with company profile and financial metrics
+- Market overview dashboard
+- Latest company news
+- Browser opening for selected articles
+- Styled Excel report export
+- Session statistics and search history
+- Rich terminal interface
+- Runtime error logging
 
-## 📖 About
+## Installation
 
-StockSense is a modern Python-based terminal application built for researching Indian stock market companies.
-
-Instead of manually browsing multiple websites, StockSense lets you quickly search listed NSE and BSE companies, retrieve live stock information from Yahoo Finance, read the latest news, and export research into Excel.
-
-The goal of StockSense is not to predict stocks—it is to help investors research companies faster and make informed decisions.
-
----
-
-## ✨ Features
-
-### 🔍 Smart Company Search
-
-- Intelligent search ranking
-- Search using company name
-- Search using ticker
-- Partial keyword search
-- Random search examples
-- Exchange selection (NSE / BSE)
-
----
-
-### 📊 Stock Information
-
-View live market information including:
-
-- Current Price
-- Previous Close
-- Day High / Low
-- Market Cap
-- PE Ratio
-- EPS
-- Dividend Yield
-- 52 Week High / Low
-- Company Details
-
-Powered by Yahoo Finance.
-
----
-
-### 📰 Latest News
-
-Fetch recent news articles related to the selected company.
-
-Features:
-
-- Latest headlines
-- Published date
-- News source
-- Open articles directly in browser
-
----
-
-### 📁 Export
-
-Export research into Excel.
-
-Includes:
-
-- Company information
-- Market data
-- Latest news
-
----
-
-### 📈 Research Tools
-
-- Session Statistics
-- Search History
-- Company Suggestions
-- Better Error Messages
-- Intelligent Search Ranking
-
----
-
-## 🚀 Installation
-
-Clone the repository
+Use Python 3.12 or newer.
 
 ```bash
-git clone https://github.com/PranavHakim/StockSense.git
+python -m pip install -r requirements.txt
 ```
 
-Move into the project
+## NewsAPI Configuration
 
-```bash
-cd StockSense
+Create a `.env` file in the `StockSense` folder:
+
+```text
+NEWS_API_KEY=your_newsapi_key_here
 ```
 
-Install dependencies
+Do not paste API keys into `config.py`.
 
-```bash
-pip install -r requirements.txt
-```
-
-Run
+## Running
 
 ```bash
 python main.py
 ```
 
----
+On Windows:
 
-## 📂 Project Structure
-
-```
-StockSense
-│
-├── assets/
-├── data/
-│   └── companies.csv
-│
-├── logs/
-│
-├── display.py
-├── export.py
-├── main.py
-├── news.py
-├── search.py
-├── stock.py
-├── utils.py
-│
-├── requirements.txt
-├── README.md
-└── CHANGELOG.md
+```bat
+run.bat
 ```
 
----
+## Building
 
-## 🛣️ Roadmap
+On Windows:
 
-### ✅ v0.2 Stable
-
-- Better Search Ranking
-- Search History
-- Better Error Handling
-- Exchange Selection
-- Smarter Search Suggestions
-
----
-
-### 🚧 v0.3
-
-- Market Indices
-- NIFTY 50
-- SENSEX
-- BANKNIFTY
-- Top Gainers
-- Top Losers
-- Market Movers
-
----
-
-### 🚧 v0.4
-
-- Portfolio Tracker
-- Profit/Loss Calculator
-- Dividend Tracking
-- Investment Summary
-
----
-
-### 🚧 v0.5
-
-- Interactive Charts
-- Multiple Timeframes
-- Technical Indicators
-- Watchlists
-
----
-
-### 🚧 v0.6
-
-- Financial Statements
-- Quarterly Results
-- Fundamental Analysis
-- Financial Ratios
-
----
-
-### 🚧 v0.7
-
-- AI Stock Summary
-- News Sentiment
-- Risk Analysis
-- Earnings Calendar
-
----
-
-### 🚧 v0.8
-
-- Mutual Funds
-- ETFs
-- SIP Calculator
-- Sector Analysis
-
----
-
-### 🚧 v0.9
-
-- Multi-company Export
-- Search History Export
-- Portfolio Export
-- CSV Reports
-- PDF Reports
-
----
-
-### ⭐ v1.0
-
-- Stable Release
-- Installer
-- Auto Update
-- Professional Documentation
-
----
-
-## 🖥️ Requirements
-
-- Python 3.12+
-- Internet Connection
-- Windows
-
----
-
-## 📦 Built With
-
-- Python
-- Rich
-- Yahoo Finance
-- Requests
-- OpenPyXL
-
----
-
-## 📜 Changelog
-
-See
-
-```
-CHANGELOG.md
+```bat
+build.bat
 ```
 
----
+The build script installs dependencies, bundles `data/companies.csv`, and writes
+the PyInstaller output into `dist/`.
 
-## 🤝 Contributing
+## Folder Structure
 
-Suggestions, improvements and pull requests are always welcome.
+```text
+StockSense/
+  assets/
+  data/
+    companies.csv
+    cache.json
+  docs/
+    roadmap.md
+    screenshots/
+  logs/
+    stocksense.log
+  reports/
+  tests/
+  config.py
+  display.py
+  export.py
+  main.py
+  market.py
+  metadata.py
+  news.py
+  paths.py
+  search.py
+  stock.py
+  utils.py
+  requirements.txt
+  README.md
+  CHANGELOG.md
+  build.bat
+  run.bat
+```
 
-If you discover a bug, please open an issue.
+## Reports
 
----
+Excel reports are written to:
 
-## 📄 License
+```text
+reports/
+```
 
-This project is licensed under the MIT License.
+Each report contains:
 
----
+- Stock Information
+- News
 
-## 👨‍💻 Author
+## Logs
 
-**Pranav Hakim**
+Runtime errors are written to:
 
-Made with ❤️ for learning and researching the Indian stock market.
+```text
+logs/stocksense.log
+```
 
----
+## Roadmap
 
-<p align="center">
+See:
 
-<b>Research • Learn • Decide • Repeat</b>
+```text
+docs/roadmap.md
+```
 
-</p>
+## Author
+
+Pranav Hakim

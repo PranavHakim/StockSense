@@ -17,6 +17,40 @@ import logging
 
 import yfinance as yf  # type: ignore
 
+# ============================================================
+# Symbols
+# ============================================================
+
+INDIAN_INDICES = {
+    "^NSEI": "NIFTY 50",
+    "^BSESN": "SENSEX",
+    "^NSEBANK": "BANK NIFTY",
+    "^INDIAVIX": "INDIA VIX",
+}
+
+GLOBAL_INDICES = {
+    "^DJI": "Dow Jones",
+    "^IXIC": "NASDAQ",
+    "^GSPC": "S&P 500",
+    "^FTSE": "FTSE 100",
+    "^N225": "Nikkei 225",
+    "^HSI": "Hang Seng",
+}
+
+COMMODITIES = {
+    "GC=F": "Gold",
+    "SI=F": "Silver",
+    "CL=F": "WTI Crude",
+    "BZ=F": "Brent Crude",
+    "NG=F": "Natural Gas",
+}
+
+CURRENCIES = {
+    "INR=X": "USD/INR",
+    "EURINR=X": "EUR/INR",
+    "GBPINR=X": "GBP/INR",
+    "JPYINR=X": "JPY/INR",
+}
 
 # ============================================================
 # Exceptions
@@ -83,12 +117,7 @@ class SectorPerformance:
 def fetch_market_overview() -> list[MarketIndex]:
     """Fetch live Indian market indices."""
 
-    symbols = {
-        "^NSEI": "NIFTY 50",
-        "^BSESN": "SENSEX",
-        "^NSEBANK": "BANK NIFTY",
-        "^INDIAVIX": "INDIA VIX",
-    }
+    symbols = INDIAN_INDICES
 
     try:
         data = yf.download(  # type: ignore

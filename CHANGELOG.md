@@ -4,6 +4,17 @@ All notable changes to StockSense are documented in this file.
 
 ---
 
+# v0.2.1 Stabilization
+## Fixed
+- Removed committed secrets and moved NewsAPI configuration to `.env`.
+- Centralized source and PyInstaller path handling.
+- Fixed report output path handling.
+- Cleaned corrupted terminal encoding strings.
+- Standardized application version display.
+- Removed duplicate imports and cleaned runtime modules.
+
+---
+
 # v0.2.0 Stable
 ## Added
 - Exchange selection (NSE / BSE)

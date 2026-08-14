@@ -8,13 +8,7 @@ from typing import Any
 
 
 def normalize_indian_ticker(user_input: str) -> str:
-    """Return a Yahoo Finance ticker for an Indian NSE-listed stock.
-
-    Examples:
-        Reliance -> RELIANCE.NS
-        tcs -> TCS.NS
-        INFY.NS -> INFY.NS
-    """
+    """Return a Yahoo Finance ticker for an Indian stock."""
     cleaned = user_input.strip().upper()
     cleaned = re.sub(r"[^A-Z0-9.^-]", "", cleaned)
 
@@ -29,66 +23,46 @@ def normalize_indian_ticker(user_input: str) -> str:
 
 def format_currency(value: Any, currency: str = "INR") -> str:
     """Format currency using Indian numbering."""
-
     number = to_float(value)
-
     if number is None:
         return "N/A"
 
-    symbol = "₹" if currency == "INR" else f"{currency} "
-
+    symbol = "Rs. " if currency == "INR" else f"{currency} "
     return f"{symbol}{format_indian_number(number)}"
 
 
 def format_large_number(value: Any) -> str:
     """Format market-cap style values using Indian numbering."""
-
     number = to_float(value)
-
     if number is None:
         return "N/A"
 
     abs_number = abs(number)
-
-    # 1 Lakh Crore = 1,000,000,000,000
     if abs_number >= 1_000_000_000_000:
-        return f"₹{number / 1_000_000_000_000:.2f} Lakh Cr"
-
-    # 1 Crore = 10,000,000
+        return f"Rs. {number / 1_000_000_000_000:.2f} Lakh Cr"
     if abs_number >= 10_000_000:
-        crores = number / 10_000_000
-        return f"₹{format_indian_number(crores)} Cr"
-
-    # 1 Lakh = 100,000
+        return f"Rs. {format_indian_number(number / 10_000_000)} Cr"
     if abs_number >= 100_000:
-        lakhs = number / 100_000
-        return f"₹{format_indian_number(lakhs)} Lakh"
-
-    return f"₹{format_indian_number(number)}"
+        return f"Rs. {format_indian_number(number / 100_000)} Lakh"
+    return f"Rs. {format_indian_number(number)}"
 
 
 def format_percent(value: Any) -> str:
     """Format percentage values."""
-
     number = to_float(value)
-
     if number is None:
         return "N/A"
 
     if number > 0:
         return f"+{number:.2f}%"
-
     return f"{number:.2f}%"
 
 
 def format_plain_number(value: Any) -> str:
     """Format whole numbers using Indian commas."""
-
     number = to_float(value)
-
     if number is None:
         return "N/A"
-
     return format_indian_number(int(number))
 
 
@@ -106,9 +80,9 @@ def to_float(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
 
+
 def format_indian_number(value: int | float | None) -> str:
     """Format numbers using the Indian numbering system."""
-
     if value is None:
         return "N/A"
 
@@ -126,7 +100,6 @@ def format_indian_number(value: int | float | None) -> str:
     else:
         last3 = integer[-3:]
         rest = integer[:-3]
-
         groups: list[str] = []
 
         while len(rest) > 2:
@@ -140,8 +113,6 @@ def format_indian_number(value: int | float | None) -> str:
 
     if decimal:
         result += "." + decimal
-
     if negative:
         result = "-" + result
-
     return result

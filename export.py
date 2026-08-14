@@ -8,12 +8,14 @@ import pandas as pd
 from openpyxl.styles import Alignment, Font, PatternFill, Side, Border
 from openpyxl.utils import get_column_letter
 
+from metadata import APP_VERSION
 from news import NewsArticle
+from paths import reports_dir
 from stock import StockInfo
 from utils import timestamp_for_filename
 
 
-REPORTS_DIR = Path(__file__).resolve().parent / "reports"
+REPORTS_DIR = reports_dir()
 BRAND_FILL = PatternFill("solid", fgColor="0B1F2A")
 HEADER_FILL = PatternFill("solid", fgColor="00A884")
 SUBTLE_FILL = PatternFill("solid", fgColor="EAF7F4")
@@ -90,7 +92,7 @@ def _style_stock_sheet(writer: pd.ExcelWriter, company_name: str) -> None:
     worksheet.sheet_view.showGridLines = False
     worksheet.freeze_panes = "A5"
     worksheet.merge_cells("A1:B1")
-    worksheet["A1"] = "StockSense v1.0 Stock Report"
+    worksheet["A1"] = f"StockSense {APP_VERSION} Stock Report"
     worksheet["A1"].fill = BRAND_FILL
     worksheet["A1"].font = TITLE_FONT
     worksheet["A1"].alignment = Alignment(horizontal="center")
@@ -110,7 +112,7 @@ def _style_news_sheet(writer: pd.ExcelWriter) -> None:
     worksheet.sheet_view.showGridLines = False
     worksheet.freeze_panes = "A5"
     worksheet.merge_cells("A1:D1")
-    worksheet["A1"] = "StockSense v1.0 News Report"
+    worksheet["A1"] = f"StockSense {APP_VERSION} News Report"
     worksheet["A1"].fill = BRAND_FILL
     worksheet["A1"].font = TITLE_FONT
     worksheet["A1"].alignment = Alignment(horizontal="center")

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import sys
 import csv
 import difflib
 import random
@@ -11,18 +9,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-
-def resource_path(relative_path: str) -> str:
-    """Get the correct path for normal Python and PyInstaller."""
-    if getattr(sys, "frozen", False):
-        base_path = getattr(sys, "_MEIPASS", os.path.abspath("."))
-    else:
-        base_path = os.path.abspath(".")
-
-    return os.path.join(base_path, relative_path)
+from paths import data_file
 
 
-COMPANY_DATABASE_PATH = Path(resource_path("data/companies.csv"))
+COMPANY_DATABASE_PATH = data_file("companies.csv")
 MAX_SEARCH_RESULTS = 50
 
 IGNORED_WORDS = {
@@ -39,6 +29,7 @@ IGNORED_WORDS = {
     "INDUSTRIES",
     "INDUSTRY",
 }
+
 
 class CompanySearchError(Exception):
     """Raised when the local company database cannot be loaded."""
@@ -72,12 +63,13 @@ class CompanySearchEngine:
         self._index = [
             (
                 company,
-                company.company_name.upper(),                        # Original with spaces
-                _normalize_search_text(company.company_name),        # Normalized
-                _normalize_search_text(company.ticker),              # Normalized ticker
+                company.company_name.upper(),
+                _normalize_search_text(company.company_name),
+                _normalize_search_text(company.ticker),
             )
             for company in companies
         ]
+
     @classmethod
     def load_from_csv(
         cls,
@@ -117,26 +109,21 @@ class CompanySearchEngine:
             raise CompanySearchError("Company database is empty.")
 
         return cls(companies)
-    
+
     def get_random_examples(self, count: int = 6) -> list[str]:
         """Return random company names for the Examples panel."""
         return random.sample(
             [company.company_name for company in self._companies],
             min(count, len(self._companies)),
         )
-    
+
     def get_suggestions(
-            self,
-            query: str,
-            limit: int = 5,
+        self,
+        query: str,
+        limit: int = 5,
     ) -> list[str]:
         """Return similar company names."""
-        
-        company_names = [
-            company.company_name
-            for company in self._companies
-        ]
-        
+        company_names = [company.company_name for company in self._companies]
         return difflib.get_close_matches(
             query,
             company_names,
@@ -159,8 +146,6 @@ class CompanySearchEngine:
         scored_matches: list[tuple[int, str, ListedCompany]] = []
 
         for company, company_name, company_text, ticker_text in self._index:
-
-            # Filter by selected exchange
             if exchange != "BOTH" and company.exchange != exchange:
                 continue
 
@@ -193,6 +178,7 @@ class CompanySearchEngine:
         """Return the number of loaded companies."""
         return len(self._companies)
 
+
 def _normalize_search_text(value: str) -> str:
     """Normalize text for forgiving stock search."""
     return re.sub(r"[^A-Z0-9]", "", value.upper())
@@ -220,12 +206,9 @@ def _match_score(
 
     # Any word starts with query
     for word in company_name.split():
-        
         word = word.upper()
-        
         if word in IGNORED_WORDS:
             continue
-        
         if word.startswith(query):
             return 3
 
@@ -242,5 +225,3 @@ def _match_score(
         return 6
 
     return None
-
-

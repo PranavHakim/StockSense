@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
-from datetime import datetime, UTC
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import requests
 
 from config import NEWS_API_KEY
+
 
 NEWS_API_URL = "https://newsapi.org/v2/everything"
 
@@ -28,42 +29,8 @@ class NewsArticle:
     url: str
 
     def to_dict(self) -> dict[str, Any]:
+        """Return article data as a plain dictionary."""
         return asdict(self)
-
-
-def _relative_time(dt: datetime) -> str:
-    """Return a human-friendly relative time."""
-
-    now = datetime.now(UTC)
-    delta = now - dt
-
-    if delta.days == 0:
-        hours = delta.seconds // 3600
-
-        if hours == 0:
-            minutes = max(delta.seconds // 60, 1)
-            return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
-
-        return f"{hours} hour{'s' if hours != 1 else ''} ago"
-
-    if delta.days == 1:
-        return "Yesterday"
-
-    if delta.days < 7:
-        return f"{delta.days} days ago"
-
-    weeks = delta.days // 7
-
-    if weeks < 5:
-        return f"{weeks} week{'s' if weeks != 1 else ''} ago"
-
-    months = delta.days // 30
-
-    if months < 12:
-        return f"{months} month{'s' if months != 1 else ''} ago"
-
-    years = delta.days // 365
-    return f"{years} year{'s' if years != 1 else ''} ago"
 
 
 def fetch_stock_news(
@@ -72,20 +39,23 @@ def fetch_stock_news(
     ticker: str | None = None,
 ) -> list[NewsArticle]:
     """Fetch the latest news articles for a stock."""
-
     if not NEWS_API_KEY.strip():
         raise NewsError(
-            "NewsAPI key is missing. Paste your key into config.py to enable news."
+            "NewsAPI key is missing. Add NEWS_API_KEY to your .env file."
         )
 
+    query_parts = [
+        f'"{stock_name}"',
+        f'"{stock_name} stock"',
+        f'"{stock_name} NSE"',
+        f'"{stock_name} BSE"',
+        f'"{stock_name} India"',
+    ]
+    if ticker:
+        query_parts.append(f'"{ticker}"')
+
     params = {
-        "q": (
-            f'"{stock_name}" '
-            f'OR "{stock_name} stock" '
-            f'OR "{stock_name} NSE" '
-            f'OR "{stock_name} BSE" '
-            f'OR "{stock_name} India"'
-        ),
+        "q": " OR ".join(query_parts),
         "language": "en",
         "sortBy": "publishedAt",
         "pageSize": max(1, min(article_count, 100)),
@@ -93,12 +63,7 @@ def fetch_stock_news(
     }
 
     try:
-        response = requests.get(
-            NEWS_API_URL,
-            params=params,
-            timeout=15,
-        )
-
+        response = requests.get(NEWS_API_URL, params=params, timeout=15)
     except requests.RequestException as exc:
         raise NewsError(
             "Could not reach NewsAPI. Please check your internet connection."
@@ -106,69 +71,38 @@ def fetch_stock_news(
 
     try:
         payload = response.json()
-
     except ValueError as exc:
-        raise NewsError(
-            "NewsAPI returned an unreadable response."
-        ) from exc
+        raise NewsError("NewsAPI returned an unreadable response.") from exc
 
     if response.status_code != 200 or payload.get("status") != "ok":
-        raise NewsError(
-            payload.get("message") or "NewsAPI request failed."
-        )
+        raise NewsError(payload.get("message") or "NewsAPI request failed.")
 
     articles: list[dict[str, Any]] = payload.get("articles") or []
+    articles.sort(key=lambda article: article.get("publishedAt") or "", reverse=True)
 
-    # Newest first
-    articles.sort(
-        key=lambda article: article.get("publishedAt") or "",
-        reverse=True,
-    )
+    return _deduplicate_articles(articles, article_count)
 
+
+def _deduplicate_articles(
+    articles: list[dict[str, Any]],
+    article_count: int,
+) -> list[NewsArticle]:
+    """Convert API articles into display articles, skipping duplicate titles."""
     news_articles: list[NewsArticle] = []
     seen_titles: set[str] = set()
 
     for article in articles:
-
         title = str(article.get("title") or "").strip()
-
-        if not title:
-            continue
-
-        # Remove duplicates
-        if title.lower() in seen_titles:
+        if not title or title.lower() in seen_titles:
             continue
 
         seen_titles.add(title.lower())
-
-        published_raw = article.get("publishedAt")
-
-        relative = "Unknown"
-        published = "Unknown"
-
-        if isinstance(published_raw, str):
-            try:
-                dt = datetime.fromisoformat(
-                    published_raw.replace("Z", "+00:00")
-                )
-
-                relative = _relative_time(dt)
-
-                published = dt.astimezone().strftime(
-                    "%d %b %Y • %I:%M %p"
-                )
-
-            except ValueError:
-                published = published_raw
-
+        relative, published = _format_published_time(article.get("publishedAt"))
         news_articles.append(
             NewsArticle(
                 relative_time=relative,
                 published_time=published,
-                source=str(
-                    (article.get("source") or {}).get("name")
-                    or "Unknown"
-                ),
+                source=str((article.get("source") or {}).get("name") or "Unknown"),
                 headline=title,
                 url=str(article.get("url") or ""),
             )
@@ -178,3 +112,47 @@ def fetch_stock_news(
             break
 
     return news_articles
+
+
+def _format_published_time(value: Any) -> tuple[str, str]:
+    """Return relative and formatted published time strings."""
+    if not isinstance(value, str):
+        return "Unknown", "Unknown"
+
+    try:
+        published_at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return "Unknown", value
+
+    return (
+        _relative_time(published_at),
+        published_at.astimezone().strftime("%d %b %Y | %I:%M %p"),
+    )
+
+
+def _relative_time(value: datetime) -> str:
+    """Return a human-friendly relative time."""
+    delta = datetime.now(UTC) - value
+
+    if delta.days == 0:
+        hours = delta.seconds // 3600
+        if hours == 0:
+            minutes = max(delta.seconds // 60, 1)
+            return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
+        return f"{hours} hour{'s' if hours != 1 else ''} ago"
+
+    if delta.days == 1:
+        return "Yesterday"
+    if delta.days < 7:
+        return f"{delta.days} days ago"
+
+    weeks = delta.days // 7
+    if weeks < 5:
+        return f"{weeks} week{'s' if weeks != 1 else ''} ago"
+
+    months = delta.days // 30
+    if months < 12:
+        return f"{months} month{'s' if months != 1 else ''} ago"
+
+    years = delta.days // 365
+    return f"{years} year{'s' if years != 1 else ''} ago"
