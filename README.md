@@ -10,17 +10,18 @@ advice, investment recommendations, or buy/sell signals.
 
 ## Features
 
-- NSE and BSE company search
-- Exchange selection
-- Partial company-name and ticker matching
+- NSE and BSE company search with exchange selection
+- Partial company-name and ticker matching with ranking
 - Search suggestions for misspelled queries
+- Random company examples before every search
+- Numbered company selection from multiple matches
 - Live stock information with company profile and financial metrics
-- Market overview dashboard
-- Latest company news
+- Market overview dashboard (Indian indices)
+- Latest company news from NewsAPI
 - Browser opening for selected articles
 - Styled Excel report export
 - Session statistics and search history
-- Rich terminal interface
+- Rich terminal interface with IST header and ASCII banner
 - Runtime error logging
 
 ## Installation
@@ -33,21 +34,29 @@ python -m pip install -r requirements.txt
 
 ## NewsAPI Configuration
 
-Create a `.env` file in the `StockSense` folder:
+StockSense reads the NewsAPI key from an environment variable.
+
+1. Create a `.env` file in the `Code/` directory (next to `main.py`).
+2. Add your NewsAPI key:
 
 ```text
 NEWS_API_KEY=your_newsapi_key_here
 ```
 
-Do not paste API keys into `config.py`.
+Get a key from <https://newsapi.org/>.
+
+Do not paste API keys into `core/config.py`. Configuration is loaded via
+`python-dotenv`, so `.env` is the only place a key should live.
 
 ## Running
+
+From the `Code/` directory:
 
 ```bash
 python main.py
 ```
 
-On Windows:
+On Windows (run.bat changes into its own directory automatically):
 
 ```bat
 run.bat
@@ -55,47 +64,75 @@ run.bat
 
 ## Building
 
-On Windows:
+On Windows, from inside `Code/`:
 
 ```bat
 build.bat
 ```
 
-The build script installs dependencies, bundles `data/companies.csv`, and writes
-the PyInstaller output into `dist/`.
+`build.bat` installs dependencies, bundles `data/companies.csv` via
+`--add-data "data;data"`, and writes the PyInstaller output into `dist/`
+as a one-directory build.
+
+`Install.bat` runs the same data-bundling build as a one-file executable.
+Both build paths include `data/companies.csv`. Use `build.bat` for a
+`dist/StockSense/` directory build, or `Install.bat` for a single
+`dist/StockSense.exe`. Either script must be run from inside `Code/`.
 
 ## Folder Structure
 
+Current repository layout:
+
 ```text
 StockSense/
-  assets/
-  data/
-    companies.csv
-    cache.json
-  docs/
-    roadmap.md
-    screenshots/
-  logs/
-    stocksense.log
-  reports/
-  tests/
-  config.py
-  display.py
-  export.py
-  main.py
-  market.py
-  metadata.py
-  news.py
-  paths.py
-  search.py
-  stock.py
-  utils.py
-  requirements.txt
-  README.md
-  CHANGELOG.md
-  build.bat
-  run.bat
+  Branding/
+  Code/
+    api/
+      market.py
+      news.py
+      stock.py
+    core/
+      config.py
+      metadata.py
+      search.py
+    data/
+      cache.json
+      companies.csv
+    docs/
+      roadmap.md
+      screenshots/
+    logs/
+      stocksense.log
+    reports/
+    tests/
+    ui/
+      display.py
+    utils/
+      logs/
+        stocksense.log
+      reports/
+      paths.py
+      utils.py
+    CHANGELOG.md
+    DEV_NOTEs.md
+    Install.bat
+    Logo.ico
+    Project_audit.md
+    README.md
+    RELEASE_NOTES.md
+    StockSense.spec
+    build.bat
+    export.py
+    main.py
+    requirements.txt
+    run.bat
+  Git Hub.zip
+  Jcode.exe
+  desktop.ini
 ```
+
+Source modules live under `Code/` in four packages: `api/`, `core/`, `ui/`,
+and `utils/`. Run the app from inside `Code/` so the package imports resolve.
 
 ## Reports
 

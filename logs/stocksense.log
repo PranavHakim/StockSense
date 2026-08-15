@@ -373,3 +373,71 @@ Traceback (most recent call last):
     result = input()
              ^^^^^^^
 EOFError: EOF when reading a line
+2026-08-16 02:57:25,621 | ERROR | root | Unexpected application error.
+Traceback (most recent call last):
+  File "D:\Projects\Stock Sense\Code\main.py", line 99, in main
+    show_header()
+  File "D:\Projects\Stock Sense\Code\ui\display.py", line 84, in show_header
+    console.print(
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\console.py", line 1678, in print
+    with self:
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\console.py", line 864, in __exit__
+    self._exit_buffer()
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\console.py", line 822, in _exit_buffer
+    self._check_buffer()
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\console.py", line 2019, in _check_buffer
+    self._write_buffer()
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\console.py", line 2055, in _write_buffer
+    legacy_windows_render(buffer, LegacyWindowsTerm(self.file))
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\_windows_renderer.py", line 17, in legacy_windows_render
+    term.write_styled(text, style)
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\_win32_console.py", line 441, in write_styled
+    self.write_text(text)
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\_win32_console.py", line 402, in write_text
+    self.write(text)
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 0-5: character maps to <undefined>
+2026-08-16 02:58:00,402 | ERROR | root | Unexpected application error.
+Traceback (most recent call last):
+  File "D:\Projects\Stock Sense\Code\main.py", line 104, in main
+    choice = ask_menu_choice()
+             ^^^^^^^^^^^^^^^^^
+  File "D:\Projects\Stock Sense\Code\ui\display.py", line 136, in ask_menu_choice
+    choice = IntPrompt.ask(
+             ^^^^^^^^^^^^^^
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\prompt.py", line 149, in ask
+    return _prompt(default=default, stream=stream)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\prompt.py", line 292, in __call__
+    value = self.get_input(self.console, prompt, self.password, stream=stream)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\prompt.py", line 211, in get_input
+    return console.input(prompt, password=password, stream=stream)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\console.py", line 2151, in input
+    result = input()
+             ^^^^^^^
+EOFError: EOF when reading a line
+2026-08-16 03:23:25,958 | ERROR | root | Unexpected application error.
+Traceback (most recent call last):
+  File "D:\Projects\Stock Sense\Code\main.py", line 104, in main
+    choice = ask_menu_choice()
+             ^^^^^^^^^^^^^^^^^
+  File "D:\Projects\Stock Sense\Code\ui\display.py", line 136, in ask_menu_choice
+    choice = IntPrompt.ask(
+             ^^^^^^^^^^^^^^
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\prompt.py", line 149, in ask
+    return _prompt(default=default, stream=stream)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\prompt.py", line 292, in __call__
+    value = self.get_input(self.console, prompt, self.password, stream=stream)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\prompt.py", line 211, in get_input
+    return console.input(prompt, password=password, stream=stream)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\prana\AppData\Local\Programs\Python\Python312\Lib\site-packages\rich\console.py", line 2151, in input
+    result = input()
+             ^^^^^^^
+EOFError: EOF when reading a line

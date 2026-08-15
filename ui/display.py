@@ -30,6 +30,19 @@ console = Console()
 IST = timezone(timedelta(hours=5, minutes=30))
 _last_loading_message: str | None = None
 
+# Compact ASCII banner: two clear "S" letters (8 lines total).
+# Pure ASCII so it renders reliably on Windows Terminal and legacy console.
+BANNER = (
+    " ####    ####  \n"
+    "#    #  #    # \n"
+    "####    ####   \n"
+    "#       #      \n"
+    " ####    ####  \n"
+    "\n"
+    "S T O C K   S E N S E\n"
+    "Indian Stock Intelligence Terminal"
+)
+
 LOADING_MESSAGES = {
     "Investing Tips": [
         "Tip: Diversify your portfolio to reduce risk.",
@@ -65,8 +78,6 @@ LOADING_MESSAGES = {
 
 def show_header() -> None:
     """Display the StockSense header."""
-    title = Text(f"STOCKSENSE {APP_VERSION}", style="bold bright_cyan")
-    subtitle = Text("Indian Stock Intelligence Terminal", style="bright_black")
     ist_now = datetime.now(IST)
     tip = random.choice(LOADING_MESSAGES["Dashboard Tips"])
 
@@ -74,9 +85,7 @@ def show_header() -> None:
         _responsive_panel(
             Align.center(
                 Text.assemble(
-                    title,
-                    "\n",
-                    subtitle,
+                    Text(BANNER, style="bold bright_cyan"),
                     "\n\n",
                     Text(_format_ist_now(ist_now), style="bright_white"),
                     "\n",

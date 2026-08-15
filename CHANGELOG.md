@@ -4,42 +4,37 @@ All notable changes to StockSense are documented in this file.
 
 ---
 
-# v0.2.1 Stabilization
-## Fixed
-- Removed committed secrets and moved NewsAPI configuration to `.env`.
-- Centralized source and PyInstaller path handling.
-- Fixed report output path handling.
-- Cleaned corrupted terminal encoding strings.
-- Standardized application version display.
-- Removed duplicate imports and cleaned runtime modules.
-
----
-
-# v0.2.0 Stable
+# v0.2.1 Frozen Release
 ## Added
-- Exchange selection (NSE / BSE)
-- Intelligent search ranking
-- Search history (last 10 successful searches)
-- Random company examples before every search
-- Search suggestions for incorrect company names
-- Improved "No results found" screen
-- Session statistics with search history
-- Better terminal messages and success indicators
+- Repository restructure into packages (`api/`, `core/`, `ui/`, `utils/`) under a single `Code/` source root.
+- Package organization stabilized with a clear import graph and no circular imports.
+- Import verification across every Python module (`main`, `export`, `ui.display`, `api.market`, `api.news`, `api.stock`, `core.config`, `core.metadata`, `core.search`, `utils.paths`, `utils.utils`).
+- NewsAPI environment configuration: `core/config.py` reads `NEWS_API_KEY` from the environment via `python-dotenv` with an empty fallback.
+- `.env.example` template for NewsAPI configuration (placeholder only; no real key).
+- IST header improvements: live IST date and time in the header via `_format_ist_now`.
+- Header redesign: compact ASCII banner, spaced `S T O C K   S E N S E` title, subtitle, IST time, NSE/BSE market status, divider, and rotating tip line inside a single Rich panel.
+- CLI polish: redundant `OK Selected [...]` and `Exchange Selected: ...` confirmation echoes removed from menu prompts.
+- Input consistency improvements: `show_about` and `show_session_statistics` now use `console.input()` instead of the built-in `input()`.
+- Session statistics screen restyled with Rich `Table.grid` for clean key/value alignment.
+- Search UI improvements: numbered company selection from multiple matches, search suggestions, and random company examples.
 
 ## Improved
-- Much faster company lookup
-- Better partial company matching
-- Better ticker searching
-- Cleaner search workflow
-- Improved overall terminal experience
-- More beginner-friendly error messages
+- No-results helper reuse: `main.select_company` now calls `ui.display.show_no_results(query, suggestions)` instead of hand-rolling a duplicate panel.
+- Dashboard refresh improvements: a "Press Enter to continue..." pause keeps the refresh success message visible before the screen redraws.
+- Cleaner search workflow and terminal presentation.
+- Build paths unified: `Install.bat` now bundles `data/companies.csv` via `--add-data "data;data"`, matching `build.bat` and `StockSense.spec`. Both one-file and one-dir builds include the company database.
+- Documentation updated (README, CHANGELOG, DEV_NOTEs, roadmap, Project_audit, RELEASE_NOTES) to the v0.2.1 freeze state.
 
 ## Fixed
-- Search ranking inconsistencies
-- Search selection workflow
-- Various UI alignment issues
-- Multiple runtime bugs
-- Improved application stability
+- Broken imports after package restructuring (all modules import cleanly from `Code/`).
+- NewsAPI configuration bug that read the literal API key string as the environment variable name (`os.getenv("bccafb4b764642a8b40e0d61c5b67981", "")` is now `os.getenv("NEWS_API_KEY", "")`).
+- Removed the real-looking NewsAPI key from `.env.example`; replaced with `NEWS_API_KEY=your_newsapi_key_here`.
+- Dead duplicate no-results UI in `main.select_company` is now wired to `show_no_results`.
+- Dashboard refresh success message no longer vanishes before the user can read it.
+- Built-in `input()` calls are standardized to `console.input()` across the UI.
+
+## Changed
+- `requirements.txt` pinned to lower bounds and dropped the unused `tabulate` dependency.
 
 ---
 
