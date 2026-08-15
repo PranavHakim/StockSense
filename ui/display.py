@@ -67,7 +67,6 @@ def show_header() -> None:
     """Display the StockSense header."""
     title = Text(f"STOCKSENSE {APP_VERSION}", style="bold bright_cyan")
     subtitle = Text("Indian Stock Intelligence Terminal", style="bright_black")
-    local_now = datetime.now().astimezone()
     ist_now = datetime.now(IST)
 
     console.print(
@@ -78,7 +77,7 @@ def show_header() -> None:
                     "\n",
                     subtitle,
                     "\n\n",
-                    Text(_format_local_time(local_now), style="bright_white"),
+                    Text(_format_ist_now(ist_now), style="bright_white"),
                     "\n",
                     _get_market_status(ist_now),
                 )
@@ -605,8 +604,8 @@ def _get_market_status(now: datetime) -> Text:
     is_open = is_weekday and market_open <= now.time() <= market_close
 
     if is_open:
-        return Text("Market Status: OPEN", style="bold green")
-    return Text("Market Status: CLOSED", style="bold red")
+        return Text("NSE/BSE Market: OPEN", style="bold green")
+    return Text("NSE/BSE Market: CLOSED", style="bold red")
 
 
 def _terminal_width() -> int:
@@ -624,6 +623,13 @@ def _format_local_time(local_now: datetime) -> str:
     if _terminal_width() < 72:
         return local_now.strftime("%d %b, %I:%M %p")
     return local_now.strftime("%d %b %Y, %I:%M:%S %p %Z")
+
+
+def _format_ist_now(ist_now: datetime) -> str:
+    """Format the current IST day, date and time for the header."""
+    if _terminal_width() < 72:
+        return ist_now.strftime("%a %d %b, %I:%M %p")
+    return ist_now.strftime("%a %d %b %Y, %I:%M:%S %p IST")
 
 
 def _format_ratio_percent(value: float | None) -> str:
