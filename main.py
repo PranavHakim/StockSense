@@ -23,7 +23,6 @@ from ui.display import (
     show_business_summary,
     show_company_matches,
     show_company_profile,
-    show_dashboard_tip,
     show_error,
     show_exit_message,
     show_financial_metrics,
@@ -100,7 +99,6 @@ def main() -> None:
             show_header()
             show_market_overview(market_cache)
             show_main_menu()
-            show_dashboard_tip()
             show_footer()
 
             choice = ask_menu_choice()

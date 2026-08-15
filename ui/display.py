@@ -68,6 +68,7 @@ def show_header() -> None:
     title = Text(f"STOCKSENSE {APP_VERSION}", style="bold bright_cyan")
     subtitle = Text("Indian Stock Intelligence Terminal", style="bright_black")
     ist_now = datetime.now(IST)
+    tip = random.choice(LOADING_MESSAGES["Dashboard Tips"])
 
     console.print(
         _responsive_panel(
@@ -80,6 +81,10 @@ def show_header() -> None:
                     Text(_format_ist_now(ist_now), style="bright_white"),
                     "\n",
                     _get_market_status(ist_now),
+                    "\n",
+                    Text("-" * 40, style="bright_black"),
+                    "\n",
+                    Text(tip, style="bold bright_blue"),
                 )
             ),
             border_style="bright_cyan",
@@ -495,29 +500,34 @@ def show_session_statistics(
 ) -> None:
     """Display session statistics."""
     runtime = str(datetime.now() - session_start).split(".")[0]
-    history = "\n".join(
-        f"{index}. {company}"
-        for index, company in enumerate(search_history, start=1)
-    )
-    if not history:
-        history = "No searches yet."
 
-    stats = (
-        "SESSION STATISTICS\n\n"
-        f"Session Started : {session_start.strftime('%d %b %Y %I:%M:%S %p')}\n"
-        f"Running Time    : {runtime}\n"
-        f"Searches        : {search_count}\n"
-        f"Companies Viewed: {company_count}\n"
-        f"Excel Exports   : {export_count}\n\n"
-        "Search History\n"
-        "--------------\n"
-        f"{history}\n\n"
-        "Research | Learn | Decide | Repeat"
-    )
+    stats = Table.grid(padding=(0, 2))
+    stats.add_column(style="bold bright_cyan", justify="right", no_wrap=True)
+    stats.add_column(style="bright_white")
+    stats.add_row("Session Started", session_start.strftime("%d %b %Y %I:%M:%S %p"))
+    stats.add_row("Running Time", runtime)
+    stats.add_row("Searches", str(search_count))
+    stats.add_row("Companies Viewed", str(company_count))
+    stats.add_row("Excel Exports", str(export_count))
+
+    history = Table.grid(padding=(0, 2))
+    history.add_column(style="bold yellow", justify="right", no_wrap=True)
+    history.add_column(style="bright_white")
+    if search_history:
+        for index, company in enumerate(search_history, start=1):
+            history.add_row(str(index), company)
+    else:
+        history.add_row("", "No searches yet.")
+
+    layout = Table.grid(padding=(1, 0))
+    layout.add_row(stats)
+    layout.add_row(Text("Search History", style="bold bright_magenta"))
+    layout.add_row(history)
+    layout.add_row(Text("Research | Learn | Decide | Repeat", style="bright_black"))
 
     console.print(
         _responsive_panel(
-            stats,
+            layout,
             title="Session Statistics",
             border_style="bright_magenta",
             padding=(1, 4),
