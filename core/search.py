@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from paths import data_file
+from utils.paths import data_file
 
 
 COMPANY_DATABASE_PATH = data_file("companies.csv")

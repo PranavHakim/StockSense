@@ -13,12 +13,12 @@ from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 from rich.text import Text
 
-from market import MarketIndex
-from metadata import APP_VERSION
-from news import NewsArticle
-from search import ListedCompany
-from stock import StockInfo
-from utils import (
+from api.market import MarketIndex
+from core.metadata import APP_VERSION
+from api.news import NewsArticle
+from core.search import ListedCompany
+from api.stock import StockInfo
+from utils.utils import (
     format_currency,
     format_large_number,
     format_percent,

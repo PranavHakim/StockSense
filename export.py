@@ -8,11 +8,11 @@ import pandas as pd
 from openpyxl.styles import Alignment, Font, PatternFill, Side, Border
 from openpyxl.utils import get_column_letter
 
-from metadata import APP_VERSION
-from news import NewsArticle
-from paths import reports_dir
-from stock import StockInfo
-from utils import timestamp_for_filename
+from core.metadata import APP_VERSION
+from api.news import NewsArticle
+from utils.paths import reports_dir
+from api.stock import StockInfo
+from utils.utils import timestamp_for_filename
 
 
 REPORTS_DIR = reports_dir()

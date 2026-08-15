@@ -10,7 +10,7 @@ from datetime import datetime
 from requests import RequestException
 from rich.prompt import Prompt
 
-from display import (
+from ui.display import (
     ask_article_count,
     ask_article_to_open,
     ask_company_selection,
@@ -32,17 +32,18 @@ from display import (
     show_main_menu,
     show_market_overview,
     show_news,
+    show_no_results,
     show_session_statistics,
     show_stock_info,
     show_success,
     show_warning,
 )
 from export import export_result_to_excel
-from market import fetch_market_overview
-from news import NewsArticle, NewsError, fetch_stock_news
-from paths import log_file
-from search import CompanySearchEngine, CompanySearchError, ListedCompany
-from stock import StockDataError, StockInfo, fetch_stock_info
+from api.market import fetch_market_overview
+from api.news import NewsArticle, NewsError, fetch_stock_news
+from utils.paths import log_file
+from core.search import CompanySearchEngine, CompanySearchError, ListedCompany
+from api.stock import StockDataError, StockInfo, fetch_stock_info
 
 
 SEARCH_HISTORY: list[str] = []
@@ -294,18 +295,7 @@ def select_company(
 
     if not matches:
         suggestions = search_engine.get_suggestions(query)
-        console.print()
-        show_error(f'No results found for "{query}"')
-        console.print("[bold yellow]Possible reasons:[/bold yellow]")
-        console.print("- Typing mistake")
-        console.print("- Wrong exchange selected")
-        console.print("- Company is not listed")
-
-        if suggestions:
-            console.print()
-            console.print("[bold green]Did you mean?[/bold green]")
-            for company in suggestions:
-                console.print(f"- {company}")
+        show_no_results(query, suggestions)
 
         console.print()
         console.print("[cyan]Try:[/cyan]")

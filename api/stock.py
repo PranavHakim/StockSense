@@ -7,7 +7,7 @@ from typing import Any
 
 import yfinance as yf
 
-from utils import normalize_indian_ticker, to_float
+from utils.utils import normalize_indian_ticker, to_float
 
 
 class StockDataError(Exception):

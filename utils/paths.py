@@ -13,7 +13,7 @@ def app_dir() -> Path:
     """Return the directory containing source files or the frozen executable."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent
+    return Path(__file__).resolve().parent.parent
 
 
 def resource_dir() -> Path:

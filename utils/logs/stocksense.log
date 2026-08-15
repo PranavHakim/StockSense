@@ -1,0 +1,8 @@
+2026-08-15 12:08:56,996 | ERROR | root | Company database failed to load.
+Traceback (most recent call last):
+  File "D:\Projects\Stock Sense\Code\main.py", line 90, in main
+    search_engine = CompanySearchEngine.load_from_csv()
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Projects\Stock Sense\Code\core\search.py", line 81, in load_from_csv
+    raise CompanySearchError(
+core.search.CompanySearchError: Company database was not found at D:\Projects\Stock Sense\Code\utils\data\companies.csv.
