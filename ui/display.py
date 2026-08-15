@@ -132,7 +132,6 @@ def ask_menu_choice() -> int:
         5: "Session Statistics",
         6: "Exit",
     }
-    console.print(f"[bold green]OK Selected [{choice}] {labels[choice]}[/bold green]")
     return choice
 
 
@@ -150,7 +149,6 @@ def ask_exchange() -> int:
         choices=["1", "2"],
     )
     labels = {1: "NSE", 2: "BSE"}
-    console.print(f"[bold green]Exchange Selected: {labels[choice]}[/bold green]")
     return choice
 
 
@@ -486,7 +484,7 @@ def show_about() -> None:
         )
     )
     console.print("\n[bright_black]Press Enter to return...[/bright_black]")
-    input()
+    console.input()
 
 
 def show_session_statistics(
@@ -527,7 +525,7 @@ def show_session_statistics(
         )
     )
     console.print("\n[bright_black]Press Enter to return...[/bright_black]")
-    input()
+    console.input()
 
 
 def show_success(message: str) -> None:

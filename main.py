@@ -123,6 +123,7 @@ def main() -> None:
             elif choice == 4:
                 refresh_market_cache()
                 show_success("Market dashboard refreshed.")
+                console.input("\nPress Enter to continue...")
                 continue
 
             elif choice == 5:
