@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -12,6 +14,22 @@ from core.config import NEWS_API_KEY
 
 
 NEWS_API_URL = "https://newsapi.org/v2/everything"
+
+# Connect/read timeout (seconds). Applied to every attempt so the CLI can
+# never hang indefinitely on a stalled NewsAPI endpoint.
+NEWS_API_TIMEOUT = (10, 15)
+
+# Maximum number of retries after the first attempt. The total number of
+# attempts is NEWS_API_MAX_RETRIES + 1. Kept small so the CLI stays snappy.
+NEWS_API_MAX_RETRIES = 2
+
+# Base backoff in seconds for exponential backoff between retries. The wait
+# before attempt ``n`` (0-indexed) is ``NEWS_API_BACKOFF_BASE * 2 ** n``.
+NEWS_API_BACKOFF_BASE = 1.0
+
+# HTTP status codes treated as transient (worth retrying). Permanent client /
+# configuration errors (400/401/403) are NOT retried; they surface immediately.
+_TRANSIENT_STATUSES = {429, 500, 502, 503, 504}
 
 
 class NewsError(Exception):
@@ -63,7 +81,7 @@ def fetch_stock_news(
     }
 
     try:
-        response = requests.get(NEWS_API_URL, params=params, timeout=15)
+        response = _request_news_with_retries(params)
     except requests.RequestException as exc:
         raise NewsError(
             "Could not reach NewsAPI. Please check your internet connection."
@@ -81,6 +99,68 @@ def fetch_stock_news(
     articles.sort(key=lambda article: article.get("publishedAt") or "", reverse=True)
 
     return _deduplicate_articles(articles, article_count)
+
+
+def _request_news_with_retries(params: dict[str, Any]) -> requests.Response:
+    """Fetch from NewsAPI with bounded retries for transient failures.
+
+    Retries on connection errors, timeouts, HTTP 429, and HTTP 5xx using
+    exponential backoff. Permanent client/configuration errors (400/401/403
+    and other 4xx) are not retried; they surface immediately so the caller
+    can raise a clean :class:`NewsError`.
+
+    Returns the first successful :class:`requests.Response`. After
+    ``NEWS_API_MAX_RETRIES`` transient failures the last response/exception
+    is returned so the caller decides the final error message.
+    """
+    last_response: requests.Response | None = None
+    last_exc: requests.RequestException | None = None
+
+    for attempt in range(NEWS_API_MAX_RETRIES + 1):
+        try:
+            last_response = requests.get(
+                NEWS_API_URL, params=params, timeout=NEWS_API_TIMEOUT
+            )
+            last_exc = None
+        except requests.RequestException as exc:
+            last_response = None
+            last_exc = exc
+
+        # No retry needed if we have a usable response that is not transient.
+        if last_response is not None and last_response.status_code not in _TRANSIENT_STATUSES:
+            return last_response
+
+        # Don't sleep after the final allowed attempt.
+        if attempt == NEWS_API_MAX_RETRIES:
+            break
+
+        backoff = NEWS_API_BACKOFF_BASE * (2 ** attempt)
+        if last_response is not None:
+            logging.debug(
+                "NewsAPI transient status %s; retry %s/%s after %.1fs",
+                last_response.status_code,
+                attempt + 1,
+                NEWS_API_MAX_RETRIES,
+                backoff,
+            )
+        else:
+            logging.debug(
+                "NewsAPI request failed (%s); retry %s/%s after %.1fs",
+                type(last_exc).__name__,
+                attempt + 1,
+                NEWS_API_MAX_RETRIES,
+                backoff,
+            )
+
+        time.sleep(backoff)
+
+    # Exhausted retries: prefer to let the caller parse a returned response
+    # (so a persistent 5xx still maps to NewsError via the status check), and
+    # otherwise re-raise the last connection/timeout exception to the caller.
+    if last_response is not None:
+        return last_response
+    assert last_exc is not None
+    raise last_exc
 
 
 def _deduplicate_articles(

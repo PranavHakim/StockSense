@@ -4,6 +4,29 @@ All notable changes to StockSense are documented in this file.
 
 ---
 
+# v0.3.0 Research Terminal
+## Added
+- Startup/login-style full-screen splash with an SS ASCII logo, a system-initialization status block using real startup results, and a "Press ENTER to continue" gate before the dashboard.
+- Market Movers: genuine NSE/BSE gainers and losers via the yfinance screener.
+- Global Indices, Commodities, and Currency Rates market screens.
+- Company submenu: Business Summary, Shareholding Pattern, Quarterly Results, Dividend History, and a terminal Historical Price Chart.
+- Watchlist with local JSON persistence: add/remove/view, deduplication by `(ticker, exchange)`, graceful corrupt-file recovery, atomic writes, and no network calls on load.
+- Company submenu shows a "★ saved" indicator and a dynamic Add/Remove from Watchlist toggle.
+- NewsAPI client hardening: bounded retries with exponential backoff, connect/read timeouts, transient (429/5xx) retry, permanent 4xx fast-fail, and a clean missing-API-key fast-fail.
+- Search ranking improvements: ticker-prefix outranks company-name prefix, with deterministic tie-breaking.
+- Unit test suite covering startup, search ranking, news config, news retry, market, stock features, export, historical chart, imports, and watchlist.
+
+## Improved
+- SessionState refactor: a single canonical runtime state object fixing export-counter accuracy and news caching across the company submenu.
+- Main menu and company submenu renumbered to accommodate the new v0.3 features and the Watchlist option.
+- Pinned dependencies (no new runtime dependencies added for v0.3).
+
+## Fixed
+- Export counter now increments only on a successful export.
+- NewsAPI no longer hangs indefinitely on a stalled endpoint (bounded timeouts and retries).
+
+---
+
 # v0.2.1 Frozen Release
 ## Added
 - Repository restructure into packages (`api/`, `core/`, `ui/`, `utils/`) under a single `Code/` source root.

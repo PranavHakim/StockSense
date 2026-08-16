@@ -13,11 +13,18 @@ from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 from rich.text import Text
 
-from api.market import MarketIndex
+from api.market import Commodity, CurrencyRate, MarketIndex, MarketMover
 from core.metadata import APP_VERSION
 from api.news import NewsArticle
 from core.search import ListedCompany
-from api.stock import StockInfo
+from core.watchlist import WatchlistEntry
+from api.stock import (
+    DividendHistory,
+    HistoricalPrices,
+    QuarterlyResults,
+    ShareholdingPattern,
+    StockInfo,
+)
 from utils.utils import (
     format_currency,
     format_large_number,
@@ -29,6 +36,85 @@ from utils.utils import (
 console = Console()
 IST = timezone(timedelta(hours=5, minutes=30))
 _last_loading_message: str | None = None
+
+# StockSense "SS" terminal logo.
+# ASCII interpretation of the StockSense double-S identity from the
+# Branding assets (01_logo_sheet.jpg / 08_terminal_logo.png): two mirrored
+# S glyphs side by side plus a subtle rising price-chart motif.
+# Pure ASCII, ~74 columns wide, so it renders reliably on a stock Windows
+# terminal at 80 columns.
+SPLASH_LOGO = r"""
+   ######     ######     ######
+  #      #   #      #   #      #
+ #      ##   #      ##   ##      #
+##          #           #          ##
+##          #           #          ##
+ #          #      ###   ###        #
+  #        #         #      #        #
+   ######     ######     ######
+        ##      #          ##
+        ##      #          ##
+         #      #           #
+          ##    #          ##
+           ########    ####
+        _____
+   ___/     \___            ___
+  /             \____      /   \
+ /                  /     /     \__
+ /         __   /  /    /
+ /       /   / / /  /  /
+ /       /___/ / / / / /
+ /            / / / / /
+ /__________ /_/ /_/ /
+"""
+
+
+def show_startup_splash(init_lines: list[str]) -> None:
+    """Display the full-screen StockSense startup splash/login screen.
+
+    Takes over the terminal before the main dashboard. ``init_lines`` is a
+    list of completed system-initialization status strings produced by the
+    real startup logic (company database, market cache, market status, etc.),
+    not fabricated values. Blocks until the user presses ENTER, then the
+    caller clears the screen and shows the existing dashboard.
+    """
+    console.clear()
+
+    rule = "=" * _terminal_width()
+    console.print(f"[bright_black]{rule}[/bright_black]")
+    console.print(Align.center(Text(SPLASH_LOGO, style="bold bright_cyan")))
+    console.print(Align.center(Text("S T O C K   S E N S E", style="bold bright_white")))
+    console.print(
+        Align.center(
+            Text("Indian Stock Market Research Companion", style="bright_blue")
+        )
+    )
+    console.print(f"[bright_black]{rule}[/bright_black]")
+
+    # System initialization block: real statuses from the launch sequence.
+    console.print()
+    console.print(Align.center(Text("[ SYSTEM INITIALIZATION ]", style="bold bright_yellow")))
+    console.print()
+    for line in init_lines:
+        console.print(Align.center(Text(line, style="bright_white")))
+    console.print()
+
+    console.print(
+        Align.center(
+            Text(
+                f"StockSense {APP_VERSION}   |   Python   |   Pranav Hakim",
+                style="bright_black",
+            )
+        )
+    )
+    console.print(f"[bright_black]{rule}[/bright_black]")
+    console.print()
+    console.print(
+        Align.center(
+            Text("[ PRESS ENTER TO CONTINUE ]", style="bold bright_green blink"))
+    )
+    console.input()
+
 
 # Compact ASCII banner: two clear "S" letters (8 lines total).
 # Pure ASCII so it renders reliably on Windows Terminal and legacy console.
@@ -121,7 +207,27 @@ def show_main_menu() -> None:
         "[bold bright_yellow][5][/bold bright_yellow]",
         "Session Statistics",
     )
-    table.add_row("[bold bright_yellow][6][/bold bright_yellow]", "Exit")
+    table.add_row(
+        "[bold bright_yellow][6][/bold bright_yellow]",
+        "Market Movers",
+    )
+    table.add_row(
+        "[bold bright_yellow][7][/bold bright_yellow]",
+        "Global Indices",
+    )
+    table.add_row(
+        "[bold bright_yellow][8][/bold bright_yellow]",
+        "Commodities",
+    )
+    table.add_row(
+        "[bold bright_yellow][9][/bold bright_yellow]",
+        "Currency Rates",
+    )
+    table.add_row(
+        "[bold bright_yellow][10][/bold bright_yellow]",
+        "Watchlist",
+    )
+    table.add_row("[bold bright_yellow][11][/bold bright_yellow]", "Exit")
     console.print(
         _responsive_panel(
             Align.center(table),
@@ -135,7 +241,7 @@ def ask_menu_choice() -> int:
     """Ask the user for a menu choice."""
     choice = IntPrompt.ask(
         "[bold bright_cyan]Select an option[/bold bright_cyan]",
-        choices=["1", "2", "3", "4", "5", "6"],
+        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"],
     )
     labels = {
         1: "Search Stock",
@@ -143,7 +249,12 @@ def ask_menu_choice() -> int:
         3: "About",
         4: "Refresh Dashboard",
         5: "Session Statistics",
-        6: "Exit",
+        6: "Market Movers",
+        7: "Global Indices",
+        8: "Commodities",
+        9: "Currency Rates",
+        10: "Watchlist",
+        11: "Exit",
     }
     return choice
 
@@ -235,6 +346,68 @@ def ask_company_selection(companies: list[ListedCompany]) -> ListedCompany | Non
         choices=[str(number) for number in range(1, len(companies) + 1)],
     )
     return companies[choice - 1]
+
+
+def show_watchlist(entries: list[WatchlistEntry]) -> None:
+    """Display the watchlist in a compact Rich table."""
+    if not entries:
+        show_watchlist_empty()
+        return
+
+    table = Table(title="Watchlist", title_style="bold bright_white")
+    table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
+    table.add_column("Company", style="white")
+    table.add_column("Ticker", style="bright_cyan", no_wrap=True)
+    table.add_column("Exchange", style="green", no_wrap=True)
+
+    for index, entry in enumerate(entries, start=1):
+        table.add_row(
+            str(index),
+            entry.name,
+            entry.ticker,
+            entry.exchange,
+        )
+
+    console.print(
+        _responsive_panel(
+            table,
+            title=f"Watchlist ({len(entries)} companies)",
+            border_style="bright_yellow",
+        )
+    )
+
+
+def show_watchlist_empty() -> None:
+    """Display a clean message when the watchlist is empty."""
+    console.print(
+        _responsive_panel(
+            "[dim]Your watchlist is empty.[/dim]\n\n"
+            "Search a company and choose [bright_yellow]Add to Watchlist[/bright_yellow] "
+            "from the company menu to save it here.",
+            title="Watchlist",
+            border_style="bright_yellow",
+            padding=(1, 2),
+        )
+    )
+
+
+def ask_watchlist_selection(entries: list[WatchlistEntry]) -> WatchlistEntry | None:
+    """Ask the user to select a saved company, or 0 to go back."""
+    if not entries:
+        console.input("\nPress Enter to return...")
+        return None
+
+    console.print(
+        "\n[bright_black]Enter 0 to go back to the Main Menu.[/bright_black]"
+    )
+    choice = IntPrompt.ask(
+        "Select company number",
+        choices=["0"] + [str(n) for n in range(1, len(entries) + 1)],
+        default="0",
+    )
+    if choice == 0:
+        return None
+    return entries[choice - 1]
 
 
 def ask_article_count(default: int = 10) -> int:
@@ -357,6 +530,284 @@ def show_business_summary(stock: StockInfo) -> None:
     )
 
 
+def show_shareholding_pattern(pattern: ShareholdingPattern) -> None:
+    """Display shareholding pattern (promoter / institutional holdings)."""
+    table = Table.grid(padding=(0, 2))
+    table.add_column(style="cyan", justify="right")
+    table.add_column()
+
+    table.add_row("Promoters", format_percent(pattern.promoters_percent))
+    table.add_row(
+        "Institutional", format_percent(pattern.institutional_percent)
+    )
+    table.add_row(
+        "Institutional (Float)",
+        format_percent(pattern.institutional_float_percent),
+    )
+    table.add_row(
+        "Institutions Count", format_plain_number(pattern.institutions_count)
+    )
+    table.add_section()
+    table.add_row("Float Shares", format_plain_number(pattern.float_shares))
+    table.add_row(
+        "Shares Outstanding", format_plain_number(pattern.shares_outstanding)
+    )
+
+    console.print(
+        _responsive_panel(
+            table,
+            title="Shareholding Pattern",
+            border_style="bright_magenta",
+            padding=(1, 2),
+        )
+    )
+
+
+def _format_eps(value: float | None) -> str:
+    """Format an EPS value to two decimals, or 'N/A' when unavailable."""
+    if value is None:
+        return "N/A"
+    return f"{value:.2f}"
+
+
+def show_quarterly_results(results: QuarterlyResults) -> None:
+    """Display the most recent quarterly financial results.
+
+    Renders one column per quarter (most-recent first) with a metric
+    label column. Missing values are shown as "N/A" and are never
+    fabricated. When no quarterly data is available a friendly notice
+    is shown instead of an empty table.
+    """
+    quarters = results.quarters
+    if not quarters:
+        console.print(
+            _responsive_panel(
+                "[yellow]Quarterly results are unavailable for this "
+                "company.[/yellow]",
+                title="Quarterly Results",
+                border_style="green",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    cur = results.currency or "INR"
+    table = Table(title="Quarterly Results", title_style="bold bright_white")
+    table.add_column("Metric", style="bold bright_cyan", no_wrap=True)
+    for quarter in quarters:
+        table.add_column(
+            quarter.period_end, style="bright_white", justify="right"
+        )
+
+    metric_rows: list[tuple[str, str, str]] = [
+        ("Total Revenue", "total_revenue", "currency"),
+        ("Operating Income", "operating_income", "currency"),
+        ("EBITDA", "ebitda", "currency"),
+        ("Net Income", "net_income", "currency"),
+        ("Diluted EPS", "diluted_eps", "eps"),
+        ("Basic EPS", "basic_eps", "eps"),
+    ]
+
+    for label, field_name, kind in metric_rows:
+        cells: list[str] = []
+        for quarter in quarters:
+            value = getattr(quarter, field_name)
+            if kind == "currency":
+                cells.append(format_large_number(value))
+            else:  # eps
+                cells.append(_format_eps(value))
+        table.add_row(label, *cells)
+
+    console.print(
+        _responsive_panel(
+            table,
+            title=f"Quarterly Results ({cur})",
+            border_style="green",
+            padding=(1, 2),
+        )
+    )
+
+
+def show_dividend_history(history: DividendHistory) -> None:
+    """Display the most recent dividend payments.
+
+    Renders one row per payment (most-recent first) with the payment
+    date and per-share amount. Amounts come directly from yfinance and
+    are never fabricated. When the company has no dividend history a
+    clean notice is shown instead of an empty table. No yield is
+    computed here; only values reported by Yahoo Finance are shown.
+    """
+    payments = history.payments
+    if not payments:
+        console.print(
+            _responsive_panel(
+                "[yellow]No dividend history available for this "
+                "company.[/yellow]",
+                title="Dividend History",
+                border_style="bright_green",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    cur = history.currency or "INR"
+    symbol = "Rs." if cur == "INR" else cur
+    table = Table(title="Dividend History", title_style="bold bright_white")
+    table.add_column("Date", style="bold bright_cyan", no_wrap=True)
+    table.add_column(
+        f"Amount ({symbol})", style="bright_white", justify="right"
+    )
+
+    for payment in payments:
+        table.add_row(payment.date, f"{payment.amount:.2f}")
+
+    console.print(
+        _responsive_panel(
+            table,
+            title=f"Dividend History ({cur}) · {len(payments)} payment"
+            + ("s" if len(payments) != 1 else "")
+            + " shown",
+            border_style="bright_green",
+            padding=(1, 2),
+        )
+    )
+
+
+# Chart rendering constants (kept module-level so they are not hardcoded
+# throughout the renderer and can be tuned in one place).
+CHART_HEIGHT = 12
+CHART_WIDTH = 70
+# Unicode block element ramp, from empty to full, used to draw the price line.
+# Each glyph fills roughly one more eighth of a character cell vertically.
+_CHART_BLOCKS = " ▁▂▃▄▅▆▇█"
+
+
+def _price_sparkline_chart(
+    closes: list[float], width: int, height: int
+) -> list[str]:
+    """Render a compact Unicode price chart from closing prices.
+
+    Returns ``height`` lines of text, each ``width`` columns wide. The
+    price line is drawn with shaded block characters; values come only
+    from ``closes`` and are never fabricated or interpolated. When fewer
+    prices than columns are available each price maps to its own column;
+    when more, prices are downsampled by index so the overall movement
+    stays visible without distorting the high/low envelope.
+    """
+    if not closes:
+        return []
+
+    hi = max(closes)
+    lo = min(closes)
+    span = hi - lo
+    if span <= 0:
+        # Flat series: draw a single line in the middle band.
+        mid = height // 2
+        lines = [" " * width for _ in range(height)]
+        lines[mid] = "─" * width
+        return lines
+
+    # Map closes onto the available columns (downsample if needed).
+    n = len(closes)
+    col_indices = [
+        closes[int(i * (n - 1) / max(1, width - 1))] if n > 1 else closes[0]
+        for i in range(width)
+    ]
+
+    # For each column compute the fractional vertical position (0 at the
+    # bottom band, height-eps at the top band) and the block character that
+    # represents the filled fraction of that cell.
+    lines: list[list[str]] = [[" "] * width for _ in range(height)]
+    for x, price in enumerate(col_indices):
+        # vertical position in [0, 1]; 1 == highest price (top).
+        frac = (price - lo) / span
+        # absolute row position (0 = top). height rows => y in [0, height).
+        y_float = (1.0 - frac) * (height - 1)
+        y_int = int(round(y_float))
+        # Fill from the chosen cell down to the baseline so the chart reads
+        # as a filled area rather than a thin 1-cell line (clearer movement).
+        for row in range(y_int, height):
+            lines[row][x] = "█"
+        # Soften the top cell with a block glyph matching the remainder so
+        # sub-row movement is still visible while keeping the fill readable.
+        remainder = y_float - int(y_float)
+        if 0 < remainder < 1 and y_int >= 0:
+            idx = 1 + int(remainder * (len(_CHART_BLOCKS) - 2))
+            top_glyph = _CHART_BLOCKS[idx]
+            # Only soften if this column's peak is above the baseline fill.
+            if y_int > 0:
+                lines[y_int][x] = top_glyph
+
+    return ["".join(row) for row in lines]
+
+
+def show_historical_chart(name: str, prices: HistoricalPrices) -> None:
+    """Display a compact terminal historical price chart.
+
+    Renders a Unicode block-style line chart of daily closing prices for
+    the requested period, labeled with the company name, the period and
+    the latest closing price. Prices come directly from yfinance and are
+    never fabricated or interpolated. When no historical data is
+    available a clean notice is shown instead of an empty chart.
+    """
+    closes = [p.close for p in prices.prices]
+    if not closes:
+        console.print(
+            _responsive_panel(
+                "[yellow]Historical price data is unavailable for this "
+                "company.[/yellow]",
+                title="Historical Charts",
+                border_style="bright_yellow",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    cur = prices.currency or "INR"
+    latest = closes[-1]
+    first = prices.prices[0]
+    hi = max(closes)
+    lo = min(closes)
+    period_label = prices.period
+
+    chart_lines = _price_sparkline_chart(closes, CHART_WIDTH, CHART_HEIGHT)
+    # Left axis: price scale labels (high / mid / low) aligned with the chart.
+    label_w = 11
+    rendered: list[str] = []
+    for i, line in enumerate(chart_lines):
+        if i == 0:
+            label = format_currency(hi, cur)
+        elif i == len(chart_lines) // 2:
+            label = format_currency(lo + (hi - lo) / 2, cur)
+        elif i == len(chart_lines) - 1:
+            label = format_currency(lo, cur)
+        else:
+            label = ""
+        rendered.append(f"{label:>{label_w}}  {line}")
+
+    body = (
+        f"[bold bright_white]{name}[/bold bright_white]"
+        f"   [bright_black]Period:[/bright_black] {period_label}"
+        f"   [bright_black]Latest:[/bright_black] [bright_green]{format_currency(latest, cur)}[/bright_green]"
+        "\n"
+        f"[bright_black]High:[/bright_black] {format_currency(hi, cur)}"
+        f"   [bright_black]Low:[/bright_black] {format_currency(lo, cur)}"
+        f"   [bright_black]From:[/bright_black] {first.date}"
+        f"   [bright_black]To:[/bright_black] {prices.prices[-1].date}"
+        "\n\n"
+        + "\n".join(rendered)
+    )
+
+    console.print(
+        _responsive_panel(
+            body,
+            title=f"Historical Price Chart ({cur})",
+            border_style="bright_yellow",
+            padding=(1, 2),
+        )
+    )
+
+
 def show_news(articles: Iterable[NewsArticle]) -> None:
     """Display latest news articles."""
     article_list = list(articles)
@@ -429,6 +880,175 @@ def show_market_overview(indices: list[MarketIndex]) -> None:
             title="Market Overview",
             border_style="bright_blue",
             padding=(1, 3),
+        )
+    )
+
+
+def show_global_indices(indices: list[MarketIndex]) -> None:
+    """Display the Global Indices dashboard."""
+    if not indices:
+        console.print(
+            _responsive_panel(
+                "[yellow]Global index data unavailable.[/yellow]",
+                title="Global Indices",
+                border_style="bright_magenta",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    rows: list[str] = []
+    for index in indices:
+        arrow = "UP" if index.change >= 0 else "DOWN"
+        color = "green" if index.change >= 0 else "red"
+        rows.append(
+            f"{index.name:<14}"
+            f"[{color}]{arrow} {index.value:>12,.2f}[/]   "
+            f"[{color}]{index.change:+9.2f} ({index.change_percent:+6.2f}%)[/]"
+        )
+
+    panel = "\n".join(rows)
+    console.print(
+        _responsive_panel(
+            panel,
+            title="Global Indices",
+            border_style="bright_magenta",
+            padding=(1, 3),
+        )
+    )
+
+
+def show_commodities(commodities: list[Commodity]) -> None:
+    """Display the Commodities dashboard."""
+    if not commodities:
+        console.print(
+            _responsive_panel(
+                "[yellow]Commodity data unavailable.[/yellow]",
+                title="Commodities",
+                border_style="bright_yellow",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    rows: list[str] = []
+    for commodity in commodities:
+        arrow = "UP" if commodity.change_percent >= 0 else "DOWN"
+        color = "green" if commodity.change_percent >= 0 else "red"
+        rows.append(
+            f"{commodity.name:<14}"
+            f"[{color}]{arrow} {commodity.price:>12,.2f}[/]   "
+            f"[{color}]{commodity.change_percent:+6.2f}%[/]"
+        )
+
+    panel = "\n".join(rows)
+    console.print(
+        _responsive_panel(
+            panel,
+            title="Commodities",
+            border_style="bright_yellow",
+            padding=(1, 3),
+        )
+    )
+
+
+def show_currency_rates(rates: list[CurrencyRate]) -> None:
+    """Display the Currency Rates dashboard."""
+    if not rates:
+        console.print(
+            _responsive_panel(
+                "[yellow]Currency rate data unavailable.[/yellow]",
+                title="Currency Rates",
+                border_style="bright_cyan",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    rows: list[str] = []
+    for rate in rates:
+        arrow = "UP" if rate.change_percent >= 0 else "DOWN"
+        color = "green" if rate.change_percent >= 0 else "red"
+        rows.append(
+            f"{rate.pair:<14}"
+            f"[{color}]{arrow} {rate.value:>12,.4f}[/]   "
+            f"[{color}]{rate.change_percent:+6.2f}%[/]"
+        )
+
+    panel = "\n".join(rows)
+    console.print(
+        _responsive_panel(
+            panel,
+            title="Currency Rates",
+            border_style="bright_cyan",
+            padding=(1, 3),
+        )
+    )
+
+
+def show_market_movers(
+    gainers: list[MarketMover],
+    losers: list[MarketMover],
+) -> None:
+    """Display top market gainers and losers side by side."""
+    if not gainers and not losers:
+        console.print(
+            _responsive_panel(
+                "[yellow]Market movers data unavailable.[/yellow]",
+                title="Market Movers",
+                border_style="bright_yellow",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    def _mover_rows(movers: list[MarketMover], color: str) -> list[str]:
+        if not movers:
+            label = "gainers" if color == "green" else "losers"
+            return [f"[bright_black]No {label} available.[/bright_black]"]
+        rows: list[str] = []
+        for mover in movers:
+            name = mover.company_name[:24]
+            rows.append(
+                f"{name}".ljust(26)
+                + f"[{color}]{mover.price:>10,.2f}[/]   "
+                + f"[{color}]{mover.change_percent:+6.2f}%[/]"
+            )
+        return rows
+
+    gainer_rows = _mover_rows(gainers, "green")
+    loser_rows = _mover_rows(losers, "red")
+
+    # Build a two-column Rich Table so markup width is measured correctly.
+    movers_table = Table(
+        show_header=True,
+        box=None,
+        padding=(0, 1),
+        expand=False,
+    )
+    movers_table.add_column(
+        "Top Gainers",
+        style="bold green",
+        no_wrap=True,
+    )
+    movers_table.add_column(
+        "Top Losers",
+        style="bold red",
+        no_wrap=True,
+    )
+
+    max_rows = max(len(gainer_rows), len(loser_rows))
+    for i in range(max_rows):
+        left = gainer_rows[i] if i < len(gainer_rows) else ""
+        right = loser_rows[i] if i < len(loser_rows) else ""
+        movers_table.add_row(left, right)
+
+    console.print(
+        _responsive_panel(
+            movers_table,
+            title="Market Movers",
+            border_style="bright_yellow",
+            padding=(1, 2),
         )
     )
 

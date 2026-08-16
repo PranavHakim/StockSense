@@ -190,7 +190,20 @@ def _match_score(
     company_text: str,
     ticker_text: str,
 ) -> int | None:
-    """Return a ranking score for a search match."""
+    """Return a ranking score for a search match.
+
+    Lower scores rank higher (sort ascending). The tier order favours the
+    most specific identity first so a deep substring match never outranks a
+    ticker/company that actually begins with the query:
+
+    0. Exact ticker match.
+    1. Exact company-name match.
+    2. Ticker begins with the query.
+    3. Company name begins with the query.
+    4. A whole (non-ignored) word in the company name begins with the query.
+    5. Company name contains the query.
+    6. Ticker contains the query (only for queries of >= 4 characters).
+    """
 
     # Exact ticker
     if query == ticker_text:
@@ -200,9 +213,14 @@ def _match_score(
     if query == company_text:
         return 1
 
+    # Ticker starts with query (ranks above company-name prefix so a query
+    # like "tata" surfaces TATACAP before "Tata ... Ltd" company prefixes).
+    if ticker_text.startswith(query):
+        return 2
+
     # Company starts with query
     if company_text.startswith(query):
-        return 2
+        return 3
 
     # Any word starts with query
     for word in company_name.split():
@@ -210,11 +228,7 @@ def _match_score(
         if word in IGNORED_WORDS:
             continue
         if word.startswith(query):
-            return 3
-
-    # Ticker starts with query
-    if ticker_text.startswith(query):
-        return 4
+            return 4
 
     # Company contains query
     if query in company_text:

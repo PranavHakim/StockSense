@@ -18,23 +18,37 @@
 - NewsAPI moved to environment variable configuration.
 - Runtime and import verification completed.
 
+### v0.3 Research Terminal
+- Startup/login-style full-screen splash with SS ASCII logo and system
+  initialization status, requiring ENTER to continue into the dashboard.
+- Market Movers (genuine NSE/BSE gainers and losers via the yfinance screener).
+- Global Indices (major world indices).
+- Commodities (commodity futures prices).
+- Currency Rates (exchange rates against the Rupee).
+- Company Search ranking improvements: ticker-prefix outranks company-name
+  prefix, with deterministic tie-breaking and dedicated tests.
+- Company Profile, Financial Metrics, and Business Summary views.
+- Shareholding Pattern, Quarterly Results, Dividend History, and a
+  Historical Price Chart in the company submenu.
+- NewsAPI client hardening: bounded retries with exponential backoff,
+  connect/read timeouts, transient (429/5xx) retry, permanent 4xx fast-fail,
+  and a clean missing-API-key fast-fail.
+- Watchlist with local JSON persistence (add/remove/view, deduplication by
+  `(ticker, exchange)`, graceful corrupt-file recovery, no network on load).
+- SessionState refactor: canonical shared state fixing export counter accuracy
+  and news caching across the submenu.
+- Unit test suite (startup, search ranking, news config, news retry, market,
+  stock features, export, historical chart, imports, watchlist).
+- Pinned dependencies (no new runtime dependencies added for v0.3).
+
 ## Upcoming
 
-### v0.3 News & Intelligence
+### v0.4+ (future)
 - AI summaries of stock research.
 - Portfolio tracking.
-- Watchlist with local persistence.
 - Better news intelligence and deduplication.
-- Advanced analytics (comparison tools, fundamental metric summaries, performance insights).
-- Search ranking improvements for broad/ambiguous queries.
-- NewsAPI client hardening (retry/backoff, clearer timeout handling).
-- Session-state refactor to fix export counter accuracy.
-- Unit tests covering startup, search, NewsAPI config, and export.
-- Pinned dependencies.
-
-### v0.4+ (future)
-- Persistent local storage for portfolio/watch data.
+- Advanced analytics (comparison tools, fundamental metric summaries,
+  performance insights).
 - Offline graceful behavior and caching for stock/news/market calls.
 - Terminal-friendly charts and price trend views.
-- Market movers, sector performance, commodities, currency rates, and global indices wiring (currently placeholder dataclasses).
 - Stable public release and packaged executable build.

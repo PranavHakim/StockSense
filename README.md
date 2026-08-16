@@ -1,4 +1,4 @@
-# StockSense v0.2.1
+# StockSense v0.3.0
 
 StockSense is a Python terminal application for researching Indian listed
 companies. It searches a local NSE/BSE company database, fetches market data
@@ -16,12 +16,18 @@ advice, investment recommendations, or buy/sell signals.
 - Random company examples before every search
 - Numbered company selection from multiple matches
 - Live stock information with company profile and financial metrics
-- Market overview dashboard (Indian indices)
-- Latest company news from NewsAPI
+- Business summary, shareholding pattern, quarterly results, and dividend history
+- Historical price chart (terminal-based)
+- Market overview dashboard (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX)
+- Market movers (NSE/BSE gainers and losers)
+- Global indices, commodities, and currency rates
+- Watchlist with local persistence (add/remove/view saved companies)
+- Latest company news from NewsAPI with retry/backoff hardening
 - Browser opening for selected articles
 - Styled Excel report export
 - Session statistics and search history
-- Rich terminal interface with IST header and ASCII banner
+- Startup splash screen with SS ASCII logo and system initialization
+- Rich terminal interface with IST header, market status, and ASCII banner
 - Runtime error logging
 
 ## Installation
@@ -95,6 +101,7 @@ StockSense/
       config.py
       metadata.py
       search.py
+      watchlist.py
     data/
       cache.json
       companies.csv
