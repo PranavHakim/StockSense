@@ -37,31 +37,37 @@ console = Console()
 IST = timezone(timedelta(hours=5, minutes=30))
 _last_loading_message: str | None = None
 
-# StockSense terminal wordmark.
-# Hand-authored solid block ASCII typography for the hero of the startup
-# login screen: stacked STOCK / SENSE rendered as big, readable block
-# letters (# ink), echoing the StockSense double-S identity in terminal form
-# rather than as pixel noise. Pure ASCII, Windows-safe characters; each word
-# is ~43 columns wide / 8 rows tall, so the stacked pair dominates an
-# ~80-column Windows terminal without wrapping.
-SPLASH_LOGO = (
-    "  ###    #######    ###      ####   #     #\n"
-    " #   #      #      #   #    #    #  #    #\n"
-    "#     #     #     #     #  #        #   #\n"
-    "#####       #     #     #  #        ####   \n"
-    "#           #     #     #  #        ####   \n"
-    " #          #     #     #  #        #   #\n"
-    " #   #      #      #   #    #    #  #    #\n"
-    "  ###       #       ###      ####   #     #\n"
-    "\n"
-    "  ###    #######  #     #    ###    #######\n"
-    " #   #   #        ##    #   #   #   #      \n"
-    "#     #  #        ##    #  #     #  #      \n"
-    "#####    #####    # #   #  #####    #####  \n"
-    "#        #####    #  #  #  #        #####  \n"
-    " #       #        #   # #   #       #      \n"
-    " #   #   #        #    ##   #   #   #      \n"
-    "  ###    #######  #     #    ###    #######\n"
+# Compact StockSense terminal mark (~12 rows, same silhouette).
+# Hand-authored single connected ASCII silhouette representing the
+# StockSense identity from the branding sheet's "ASCII LOGO (TERMINAL)"
+# panel: two intertwined stylized S strokes sharing a central joint form
+# ONE coherent SS (not two separate giant letters); a magnifying glass
+# sits at the lower-left; a rising market-chart line with ascending bars
+# and exactly ONE upward "^" arrow flows to the lower-right. Dense "#"
+# ink defines the SS, with / \ _ | used only where they help form the
+# glass, chart, and arrow. Pure ASCII, Windows-safe; ~40 columns wide.
+SPLASH_MARK = (
+    "    #########   ########   ########     \n"
+    "   #########  ####   ########   ####   \n"
+    "   ######## ## ### ########## ### ##   \n"
+    "   ######## ### #  ####  #### #  ###   \n"
+    "   ######## ##     ##########     ##   \n"
+    "   ########################## ########  \n"
+    "    #################################  \n"
+    "      /                         ^     \n"
+    "     | O          __---___----_/      \n"
+    "      \\__  _----'           \\_--'    \n"
+    "        \\__| |  | | | | | |           \n"
+    "          \\||_ ||_||_||_||            \n"
+)
+
+# StockSense clean small wordmark.
+# Plain letters with generous inter-letter spacing for a compact terminal
+# wordmark that reads clearly under the SS mark without competing with it.
+# Two stacked lines: S T O C K / S E N S E.
+SPLASH_WORDMARK = (
+    "S T O C K\n"
+    "S E N S E\n"
 )
 
 
@@ -129,8 +135,8 @@ def show_startup_splash(init_lines: list[str]) -> None:
     Layout (a proper terminal boot/login screen):
 
         full-width rule
-        LARGE SS ASCII logo (hero, centered, lots of air around it)
-        stacked STOCK / SENSE wordmark  + tagline
+        STOCKSENSE SS mark (intertwined SS + magnifier + rising chart)
+        stacked STOCK / SENSE clean block wordmark + tagline
         full-width rule
         SYSTEM INITIALIZATION (real statuses, colorized tokens)
         full-width rule
@@ -144,21 +150,16 @@ def show_startup_splash(init_lines: list[str]) -> None:
 
     # --- Top frame ---------------------------------------------------------
     console.print(f"[bright_black]{rule}[/bright_black]")
-    console.print()  # deliberate air above the hero
-    console.print(Align.center(Text(SPLASH_LOGO, style="bold bright_cyan")))
-    console.print()  # air below the wordmark
-    # The hero logo already spells out STOCK / SENSE, so only the tagline
-    # goes beneath it to echo the StockSense branding sheet.
+    console.print(Align.center(Text(SPLASH_MARK, style="bold bright_cyan")))
+    console.print(Align.center(Text(SPLASH_WORDMARK, style="bold bright_white")))
     console.print(
         Align.center(
             Text("Indian Stock Market Research Companion", style="bright_blue")
         )
     )
-    console.print()
     console.print(f"[bright_black]{rule}[/bright_black]")
 
     # --- System initialization (real statuses from the launch sequence) ----
-    console.print()
     console.print(
         Align.center(Text("[ SYSTEM INITIALIZATION ]", style="bold bright_yellow"))
     )
@@ -177,7 +178,6 @@ def show_startup_splash(init_lines: list[str]) -> None:
         )
     )
     console.print(f"[bright_black]{rule}[/bright_black]")
-    console.print()
     console.print()
     console.print(
         Align.center(
