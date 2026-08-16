@@ -37,36 +37,84 @@ console = Console()
 IST = timezone(timedelta(hours=5, minutes=30))
 _last_loading_message: str | None = None
 
-# StockSense "SS" terminal logo.
-# ASCII interpretation of the StockSense double-S identity from the
-# Branding assets (01_logo_sheet.jpg / 08_terminal_logo.png): two mirrored
-# S glyphs side by side plus a subtle rising price-chart motif.
-# Pure ASCII, ~74 columns wide, so it renders reliably on a stock Windows
-# terminal at 80 columns.
-SPLASH_LOGO = r"""
-   ######     ######     ######
-  #      #   #      #   #      #
- #      ##   #      ##   ##      #
-##          #           #          ##
-##          #           #          ##
- #          #      ###   ###        #
-  #        #         #      #        #
-   ######     ######     ######
-        ##      #          ##
-        ##      #          ##
-         #      #           #
-          ##    #          ##
-           ########    ####
-        _____
-   ___/     \___            ___
-  /             \____      /   \
- /                  /     /     \__
- /         __   /  /    /
- /       /   / / /  /  /
- /       /___/ / / / / /
- /            / / / / /
- /__________ /_/ /_/ /
-"""
+# StockSense terminal wordmark.
+# Hand-authored solid block ASCII typography for the hero of the startup
+# login screen: stacked STOCK / SENSE rendered as big, readable block
+# letters (# ink), echoing the StockSense double-S identity in terminal form
+# rather than as pixel noise. Pure ASCII, Windows-safe characters; each word
+# is ~43 columns wide / 8 rows tall, so the stacked pair dominates an
+# ~80-column Windows terminal without wrapping.
+SPLASH_LOGO = (
+    "  ###    #######    ###      ####   #     #\n"
+    " #   #      #      #   #    #    #  #    #\n"
+    "#     #     #     #     #  #        #   #\n"
+    "#####       #     #     #  #        ####   \n"
+    "#           #     #     #  #        ####   \n"
+    " #          #     #     #  #        #   #\n"
+    " #   #      #      #   #    #    #  #    #\n"
+    "  ###       #       ###      ####   #     #\n"
+    "\n"
+    "  ###    #######  #     #    ###    #######\n"
+    " #   #   #        ##    #   #   #   #      \n"
+    "#     #  #        ##    #  #     #  #      \n"
+    "#####    #####    # #   #  #####    #####  \n"
+    "#        #####    #  #  #  #        #####  \n"
+    " #       #        #   # #   #       #      \n"
+    " #   #   #        #    ##   #   #   #      \n"
+    "  ###    #######  #     #    ###    #######\n"
+)
+
+
+def _colorize_init_line(line: str) -> Text:
+    """Colorize the status token of a system-init line.
+
+    The real init lines produced by ``main._build_init_lines`` are plain
+    text of the form ``> Label............... STATUS`` or
+    ``> Label............... OK  (NN notes)`` or ``> Ready.``. STATUS is one
+    of ``OK`` / ``OPEN`` (green), ``CLOSED`` / ``FAIL`` / ``ERROR`` (red), or
+    ``Ready.`` (green); a parenthetical note following ``OK`` is left in the
+    default cyan so it does not compete with the status word. Nothing is
+    fabricated; only existing tokens are styled so the boot screen has a
+    clear hierarchy.
+    """
+    stripped = line.lstrip()
+    prefix, rest = stripped[:2], stripped[2:]
+    leading = line[: len(line) - len(stripped)] + (prefix if prefix == "> " else "")
+
+    status_style = {
+        "OK": "bold bright_green",
+        "OPEN": "bold bright_green",
+        "READY.": "bold bright_green",
+        "CLOSED": "bold bright_red",
+        "FAIL": "bold bright_red",
+        "ERROR": "bold bright_red",
+    }
+
+    if rest.endswith("Ready."):
+        return Text.assemble((leading, "bright_white"), ("Ready.", "bold bright_green"))
+
+    # Try to split off a trailing parenthetical note, e.g. "OK  (12 companies)".
+    ridx = rest.rfind("(")
+    note = ""
+    main_part = rest
+    if ridx != -1 and rest.endswith(")"):
+        main_part = rest[:ridx].rstrip()
+        note = "  " + rest[ridx:]
+
+    main_part = main_part.rstrip()
+    last = main_part.rsplit(maxsplit=1)
+    if len(last) == 2:
+        label_part, status_word = last[0], last[1]
+    else:
+        label_part, status_word = "", main_part
+
+    style = status_style.get(status_word.upper(), "bold bright_yellow")
+    return Text.assemble(
+        (leading, "bright_white"),
+        (f"{label_part}{' ' if label_part else ''}", "bright_white"),
+        (status_word, style),
+        (note, "bright_black"),
+    )
 
 
 def show_startup_splash(init_lines: list[str]) -> None:
@@ -77,28 +125,49 @@ def show_startup_splash(init_lines: list[str]) -> None:
     real startup logic (company database, market cache, market status, etc.),
     not fabricated values. Blocks until the user presses ENTER, then the
     caller clears the screen and shows the existing dashboard.
+
+    Layout (a proper terminal boot/login screen):
+
+        full-width rule
+        LARGE SS ASCII logo (hero, centered, lots of air around it)
+        stacked STOCK / SENSE wordmark  + tagline
+        full-width rule
+        SYSTEM INITIALIZATION (real statuses, colorized tokens)
+        full-width rule
+        version line
+        full-width rule
+        PRESS ENTER TO CONTINUE  (near the bottom)
     """
     console.clear()
+    width = _terminal_width()
+    rule = "=" * width
 
-    rule = "=" * _terminal_width()
+    # --- Top frame ---------------------------------------------------------
     console.print(f"[bright_black]{rule}[/bright_black]")
+    console.print()  # deliberate air above the hero
     console.print(Align.center(Text(SPLASH_LOGO, style="bold bright_cyan")))
-    console.print(Align.center(Text("S T O C K   S E N S E", style="bold bright_white")))
+    console.print()  # air below the wordmark
+    # The hero logo already spells out STOCK / SENSE, so only the tagline
+    # goes beneath it to echo the StockSense branding sheet.
     console.print(
         Align.center(
             Text("Indian Stock Market Research Companion", style="bright_blue")
         )
     )
+    console.print()
     console.print(f"[bright_black]{rule}[/bright_black]")
 
-    # System initialization block: real statuses from the launch sequence.
+    # --- System initialization (real statuses from the launch sequence) ----
     console.print()
-    console.print(Align.center(Text("[ SYSTEM INITIALIZATION ]", style="bold bright_yellow")))
+    console.print(
+        Align.center(Text("[ SYSTEM INITIALIZATION ]", style="bold bright_yellow"))
+    )
     console.print()
     for line in init_lines:
-        console.print(Align.center(Text(line, style="bright_white")))
+        console.print(Align.center(_colorize_init_line(line)))
     console.print()
 
+    # --- Bottom frame: version + ENTER prompt ------------------------------
     console.print(
         Align.center(
             Text(
@@ -109,9 +178,11 @@ def show_startup_splash(init_lines: list[str]) -> None:
     )
     console.print(f"[bright_black]{rule}[/bright_black]")
     console.print()
+    console.print()
     console.print(
         Align.center(
-            Text("[ PRESS ENTER TO CONTINUE ]", style="bold bright_green blink"))
+            Text("[ PRESS ENTER TO CONTINUE ]", style="bold bright_green blink")
+        )
     )
     console.input()
 
