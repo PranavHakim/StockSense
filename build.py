@@ -3,7 +3,7 @@
 
 Usage:
     python build.py              # Build with current version
-    python build.py --version v0.4.0  # Build with specific version
+    python build.py --version v1.0.0  # Build with specific version
     python build.py --clean       # Clean build
     python build.py --test        # Run tests only
 """
@@ -14,6 +14,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from core.metadata import APP_NAME, APP_VERSION
+from gui.assets import get_window_icon_svg
 
 
 def run_command(cmd, cwd=None, check=True, capture_output=False, text=False):
@@ -26,17 +29,45 @@ def run_command(cmd, cwd=None, check=True, capture_output=False, text=False):
     return result
 
 
+def generate_icon() -> Path:
+    """Generate multi-size ICO from embedded SVG assets."""
+    assets_dir = Path("assets")
+    assets_dir.mkdir(exist_ok=True)
+    ico_path = assets_dir / "stocksense.ico"
+    
+    # Import here to avoid PySide6 dependency at module level
+    from PySide6.QtSvg import QSvgRenderer
+    from PySide6.QtGui import QPixmap, QImage, QPainter
+    from PySide6.QtCore import QSize, Qt, QByteArray
+    
+    svg_content = get_window_icon_svg()
+    renderer = QSvgRenderer(QByteArray(svg_content.encode('utf-8')))
+    
+    # Create multi-size icon
+    sizes = [16, 24, 32, 48, 64, 128, 256]
+    images = []
+    
+    for size in sizes:
+        image = QImage(QSize(size, size), QImage.Format.Format_ARGB32)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        renderer.render(painter)
+        painter.end()
+        images.append(image)
+    
+    # Save as ICO
+    images[0].save(str(ico_path), format="ICO", sizes=[(s, s) for s in sizes])
+    print(f"Generated icon: {ico_path}")
+    return ico_path
+
+
 def clean_build():
     """Clean build artifacts."""
-    dirs_to_clean = ['build', 'dist', '__pycache__']
+    dirs_to_clean = ['build', 'dist', '__pycache__', 'assets']
     for d in dirs_to_clean:
         if os.path.exists(d):
             print(f"Removing {d}")
             shutil.rmtree(d)
-    
-    # Clean .spec file build artifacts
-    for f in Path('.').glob('*.spec'):
-        pass  # Keep spec file
     
     # Clean __pycache__ in subdirectories
     for root, dirs, files in os.walk('.'):
@@ -45,27 +76,6 @@ def clean_build():
                 path = os.path.join(root, d)
                 print(f"Removing {path}")
                 shutil.rmtree(path, ignore_errors=True)
-
-
-def update_version(version):
-    """Update version in settings.py."""
-    settings_path = Path('core/settings.py')
-    content = settings_path.read_text(encoding='utf-8')
-    
-    import re
-    new_content = re.sub(
-        r'app_version: str = ".*?"',
-        f'app_version: str = "{version}"',
-        content
-    )
-    
-    if new_content == content:
-        print("Warning: Version pattern not found in settings.py")
-        return False
-    
-    settings_path.write_text(new_content, encoding='utf-8')
-    print(f"Updated version to {version}")
-    return True
 
 
 def run_tests():
@@ -78,10 +88,50 @@ def run_tests():
 def build_executable():
     """Build the executable with PyInstaller."""
     print("Building executable...")
-    run_command(['pyinstaller', 'StockSense.spec', '--clean', '--noconfirm'])
+    
+    # Generate icon
+    icon_path = generate_icon()
+    
+    # PyInstaller command with hidden imports for PySide6 and pyqtgraph
+    cmd = [
+        sys.executable, '-m', 'PyInstaller',
+        '--clean',
+        '--noconfirm',
+        '--onefile',
+        '--windowed',
+        f'--name={APP_NAME}',
+        f'--icon={icon_path}',
+        '--hidden-import=PySide6',
+        '--hidden-import=PySide6.QtCore',
+        '--hidden-import=PySide6.QtWidgets',
+        '--hidden-import=PySide6.QtGui',
+        '--hidden-import=PySide6.QtSvg',
+        '--hidden-import=PySide6.QtNetwork',
+        '--hidden-import=pyqtgraph',
+        '--hidden-import=pyqtgraph.opengl',
+        '--hidden-import=gui',
+        '--hidden-import=gui.views',
+        '--hidden-import=gui.views.market_view',
+        '--hidden-import=gui.views.research_view',
+        '--hidden-import=gui.views.portfolio_view',
+        '--hidden-import=gui.views.news_view',
+        '--hidden-import=gui.workers',
+        '--hidden-import=gui.theme',
+        '--hidden-import=gui.assets',
+        '--hidden-import=gui.app',
+        '--hidden-import=core.settings',
+        '--hidden-import=core.metadata',
+        '--collect-all=gui',
+        '--collect-all=api',
+        '--collect-all=core',
+        '--collect-all=utils',
+        'main.py',
+    ]
+
+    run_command(cmd)
     
     # Verify executable exists
-    exe_path = Path('dist/StockSense/StockSense.exe')
+    exe_path = Path(f'dist/{APP_NAME}/{APP_NAME}.exe')
     if exe_path.exists():
         print(f"Build successful: {exe_path}")
         return True
@@ -93,7 +143,7 @@ def build_executable():
 def verify_executable():
     """Verify the executable works."""
     print("Verifying executable...")
-    exe_path = Path('dist/StockSense/StockSense.exe')
+    exe_path = Path(f'dist/{APP_NAME}/{APP_NAME}.exe')
     if not exe_path.exists():
         print("Executable not found")
         return False
@@ -106,12 +156,12 @@ def verify_executable():
 def create_archive(version):
     """Create a distribution archive."""
     print("Creating archive...")
-    dist_dir = Path('dist/StockSense')
+    dist_dir = Path(f'dist/{APP_NAME}')
     if not dist_dir.exists():
         print("Distribution directory not found")
         return False
     
-    archive_name = f"StockSense-{version}-windows-x64.zip"
+    archive_name = f"{APP_NAME}-{version}-windows-x64.zip"
     archive_path = Path(archive_name)
     
     # Remove old archive
@@ -132,7 +182,7 @@ def create_archive(version):
 
 def main():
     parser = argparse.ArgumentParser(description='Build StockSense')
-    parser.add_argument('--version', help='Version string (e.g., v0.4.0)')
+    parser.add_argument('--version', help='Version string (e.g., v1.0.0)')
     parser.add_argument('--clean', action='store_true', help='Clean before build')
     parser.add_argument('--test', action='store_true', help='Run tests only')
     parser.add_argument('--no-verify', action='store_true', help='Skip executable verification')
@@ -151,27 +201,13 @@ def main():
         sys.exit(0 if success else 1)
     
     # Determine version
-    version = args.version
-    if not version:
-        # Try to get from git tag
-        result = run_command(['git', 'describe', '--tags', '--always'], check=False, capture_output=True, text=True)
-        if result.returncode == 0 and result.stdout:
-            version = result.stdout.strip()
-        else:
-            from datetime import datetime
-            commit_result = run_command(['git', 'rev-parse', '--short', 'HEAD'], check=False, capture_output=True, text=True)
-            commit = commit_result.stdout.strip() if commit_result.stdout else "unknown"
-            version = f"v0.4.0-dev.{datetime.now().strftime('%Y.%m.%d')}.{commit}"
+    version = args.version or APP_VERSION
     
     # Ensure version starts with v
     if not version.startswith('v'):
         version = f"v{version}"
     
-    print(f"Building StockSense {version}")
-    
-    # Update version
-    if not update_version(version):
-        print("Warning: Could not update version in settings.py")
+    print(f"Building {APP_NAME} {version}")
     
     # Run tests first
     if not run_tests():
@@ -196,8 +232,8 @@ def main():
         sys.exit(1)
     
     print(f"\nBuild complete! Version: {version}")
-    print(f"Executable: dist/StockSense/StockSense.exe")
-    print(f"Archive: StockSense-{version}-windows-x64.zip")
+    print(f"Executable: dist/{APP_NAME}/{APP_NAME}.exe")
+    print(f"Archive: {APP_NAME}-{version}-windows-x64.zip")
 
 
 if __name__ == '__main__':

@@ -7,6 +7,7 @@ should be run in background threads by the UI layer.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -279,13 +280,13 @@ class StockSenseService:
         ticker: str,
         exchange: str,
         company_name: str,
-        quantity: Decimal,
-        price_per_share: Decimal,
-        fees: Decimal,
-        taxes: Decimal,
-        date,
-        notes: str,
-        transaction_type: TransactionType,
+        transaction_type: str,
+        quantity: float,
+        price_per_share: float,
+        fees: float = 0.0,
+        taxes: float = 0.0,
+        date: datetime | None = None,
+        notes: str = "",
     ) -> Portfolio:
         """Record a new transaction and save portfolio.
 
@@ -308,20 +309,27 @@ class StockSenseService:
         if portfolio is None:
             portfolio = Portfolio.create("Default", self._settings.portfolio_currency)
 
+        from datetime import date as date_type, datetime, timezone
+        tx_date = date or datetime.now(timezone.utc)
+        if type(tx_date) is date_type:
+            tx_date = datetime(tx_date.year, tx_date.month, tx_date.day, tzinfo=timezone.utc)
+        elif tx_date.tzinfo is None:
+            tx_date = tx_date.replace(tzinfo=timezone.utc)
+
         transaction = Transaction(
+            id=str(uuid.uuid4())[:8],
             ticker=ticker,
             exchange=exchange,
-            company_name=company_name,
+            transaction_type=transaction_type,
             quantity=quantity,
             price_per_share=price_per_share,
             fees=fees,
             taxes=taxes,
-            date=date,
+            date=tx_date,
             notes=notes,
-            transaction_type=transaction_type,
         )
 
-        portfolio = portfolio.add_transaction(transaction)
+        portfolio = portfolio.add_transaction(transaction, company_name)
         save_portfolio(portfolio)
         return portfolio
 

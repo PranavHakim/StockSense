@@ -1,13 +1,10 @@
-"""StockSense GUI Package.
-
-Provides PySide6 desktop application shell for StockSense.
-"""
+"""StockSense GUI package."""
 
 from __future__ import annotations
 
-from core.app_service import StockSenseService
-from core.settings import Settings
+__all__ = [
+    "launch_gui",
+    "StockSenseWindow",
+]
 
-__all__ = ["StockSenseService", "Settings", "launch_gui"]
-
-# Imported lazily in launch_gui to avoid importing PySide6 unless needed
+from gui.app import launch_gui, StockSenseWindow

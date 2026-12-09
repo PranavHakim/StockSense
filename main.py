@@ -122,6 +122,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
+        "--gui",
+        action="store_true",
+        help="Launch the PySide6 desktop GUI instead of the terminal interface",
+    )
+    parser.add_argument(
         "--no-cache",
         action="store_true",
         help="Disable all caching; always fetch fresh data",
@@ -237,6 +242,13 @@ def main(argv: list[str] | None = None) -> None:
         cache_ttl_market=args.cache_ttl_market,
     )
     configure_logging()
+    
+    # If --gui flag is provided, launch the PySide6 GUI
+    if args.gui:
+        from gui import launch_gui
+        from core.settings import get_settings
+        settings = get_settings()
+        return launch_gui(settings)
     
     # Check AI availability once at startup
     _AI_AVAILABLE = is_ai_available()
