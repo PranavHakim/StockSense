@@ -313,7 +313,11 @@ def show_main_menu() -> None:
         "[bold bright_yellow][11][/bold bright_yellow]",
         "Portfolio Management",
     )
-    table.add_row("[bold bright_yellow][12][/bold bright_yellow]", "Exit")
+    table.add_row(
+        "[bold bright_yellow][12][/bold bright_yellow]",
+        "Stock Screener",
+    )
+    table.add_row("[bold bright_yellow][13][/bold bright_yellow]", "Exit")
     console.print(
         _responsive_panel(
             Align.center(table),
@@ -327,7 +331,7 @@ def ask_menu_choice() -> int:
     """Ask the user for a menu choice."""
     choice = IntPrompt.ask(
         "[bold bright_cyan]Select an option[/bold bright_cyan]",
-        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
+        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"],
     )
     labels = {
         1: "Search Stock",
@@ -341,7 +345,8 @@ def ask_menu_choice() -> int:
         9: "Currency Rates",
         10: "Watchlist",
         11: "Portfolio Management",
-        12: "Exit",
+        12: "Stock Screener",
+        13: "Exit",
     }
     return choice
 
@@ -1545,7 +1550,9 @@ def show_portfolio_menu() -> None:
     table.add_row("[bold bright_yellow][4][/bold bright_yellow]", "View Transactions")
     table.add_row("[bold bright_yellow][5][/bold bright_yellow]", "Export Portfolio")
     table.add_row("[bold bright_yellow][6][/bold bright_yellow]", "Portfolio Settings")
-    table.add_row("[bold bright_yellow][7][/bold bright_yellow]", "Back to Main Menu")
+    table.add_row("[bold bright_yellow][7][/bold bright_yellow]", "Alerts Management")
+    table.add_row("[bold bright_yellow][8][/bold bright_yellow]", "Risk Analytics")
+    table.add_row("[bold bright_yellow][9][/bold bright_yellow]", "Back to Main Menu")
     console.print(
         _responsive_panel(
             Align.center(table),
@@ -1559,7 +1566,7 @@ def ask_portfolio_menu_choice() -> int:
     """Ask the user for a portfolio menu choice."""
     choice = IntPrompt.ask(
         "[bold bright_cyan]Select an option[/bold bright_cyan]",
-        choices=["1", "2", "3", "4", "5", "6", "7"],
+        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9"],
     )
     return choice
 
@@ -1960,5 +1967,107 @@ def display_technical_analysis(report: TechnicalAnalysisReport) -> None:
             console.print(_render_timeframe_summary(summary, currency))
             console.print()
     
+    console.print("\n[bright_black]Press Enter to continue...[/bright_black]")
+    console.input()
+
+
+# ============================================================
+# Stock Screener Display
+# ============================================================
+
+def display_screener_results(results: list, criteria) -> None:
+    """Display screener results in a formatted table.
+
+    Args:
+        results: List of ScreenerResult objects.
+        criteria: ScreenerCriteria used for screening.
+    """
+    from api.screener import ScreenerResult, format_screener_result
+
+    if not results:
+        console.print("\n[yellow]No stocks matched the screening criteria.[/yellow]")
+        console.print("[dim]Try relaxing filters or selecting a different preset.[/dim]")
+        console.print("\n[bright_black]Press Enter to continue...[/bright_black]")
+        console.input()
+        return
+
+    # Build results table
+    table = Table(show_header=True, header_style="bold bright_cyan", box=None, padding=(0, 1))
+    table.add_column("Symbol", style="bold bright_white", no_wrap=True)
+    table.add_column("Name", style="bright_white", min_width=20)
+    table.add_column("Exch", style="bright_blue", justify="center")
+    table.add_column("Sector", style="bright_magenta", min_width=18)
+    table.add_column("Price", style="bright_green", justify="right")
+    table.add_column("Change %", style="bright_yellow", justify="right")
+    table.add_column("P/E", style="bright_cyan", justify="right")
+    table.add_column("ROE %", style="bright_magenta", justify="right")
+    table.add_column("Mkt Cap (Cr)", style="bright_blue", justify="right")
+    table.add_column("Grade", style="bold bright_white", justify="center")
+
+    for result in results:
+        # Format change with color
+        change_str = f"{result.change_pct:+.2f}%"
+        if result.change_pct >= 0:
+            change_str = f"[green]{change_str}[/green]"
+        else:
+            change_str = f"[red]{change_str}[/red]"
+
+        # Format price
+        price_str = f"₹{result.price:,.2f}" if result.exchange != "US" else f"${result.price:,.2f}"
+        pe_str = f"{result.pe_ratio:.1f}" if result.pe_ratio else "N/A"
+        roe_str = f"{result.roe:.1f}%" if result.roe else "N/A"
+        mcap_str = f"{result.market_cap:,.0f}" if result.market_cap else "N/A"
+        grade = result.health_grade or "N/A"
+
+        # Color grade
+        if grade == "A":
+            grade = f"[bold green]{grade}[/bold green]"
+        elif grade == "B":
+            grade = f"[bold bright_green]{grade}[/bold bright_green]"
+        elif grade == "C":
+            grade = f"[bold yellow]{grade}[/bold yellow]"
+        elif grade == "D":
+            grade = f"[bold orange3]{grade}[/bold orange3]"
+        elif grade in ("E", "F"):
+            grade = f"[bold red]{grade}[/bold red]"
+
+        table.add_row(
+            result.symbol,
+            result.name[:25],
+            result.exchange,
+            result.sector[:18],
+            price_str,
+            change_str,
+            pe_str,
+            roe_str,
+            mcap_str,
+            grade,
+        )
+
+    # Criteria summary
+    crit_parts = []
+    if criteria.exchange != "ALL":
+        crit_parts.append(f"Exchange: {criteria.exchange}")
+    if criteria.sector:
+        crit_parts.append(f"Sector: {criteria.sector}")
+    if criteria.min_pe or criteria.max_pe:
+        pe_range = f"P/E: {criteria.min_pe or 0}-{criteria.max_pe or '∞'}"
+        crit_parts.append(pe_range)
+    if criteria.min_roe:
+        crit_parts.append(f"Min ROE: {criteria.min_roe}%")
+    if criteria.min_market_cap or criteria.max_market_cap:
+        mc_range = f"Mkt Cap: {criteria.min_market_cap or 0}-{criteria.max_market_cap or '∞'} Cr"
+        crit_parts.append(mc_range)
+    if criteria.min_rsi or criteria.max_rsi:
+        rsi_range = f"RSI: {criteria.min_rsi or 0}-{criteria.max_rsi or 100}"
+        crit_parts.append(rsi_range)
+    if criteria.trend_regime:
+        crit_parts.append(f"Trend: {criteria.trend_regime}")
+
+    crit_text = " | ".join(crit_parts) if crit_parts else "(no filters)"
+
+    console.print(f"\n[bold bright_cyan]Stock Screener Results[/bold bright_cyan] - {crit_text}")
+    console.print(f"[dim]Preset: {criteria.name} | Found {len(results)} matches (limit: {criteria.limit})[/dim]\n")
+    console.print(table)
     console.print("\n[bright_black]Press Enter to continue...[/bright_black]")
     console.input()

@@ -26,7 +26,7 @@ from core.app_service import StockSenseService
 from core.settings import Settings
 from gui.theme import apply_theme
 from gui.assets import window_icon, splash_pixmap, get_header_pixmap
-from gui.views import MarketView, ResearchView, PortfolioView, NewsView
+from gui.views import MarketView, ResearchView, PortfolioView, NewsView, ScreenerView
 from gui.workers import ServiceWorker
 
 
@@ -71,15 +71,19 @@ class StockSenseWindow(QMainWindow):
         self.research_view = ResearchView(self.service, self.thread_pool)
         self.portfolio_view = PortfolioView(self.service, self.thread_pool)
         self.news_view = NewsView(self.service, self.thread_pool)
+        self.screener_view = ScreenerView(self.service, self.thread_pool)
 
         # Connect watchlist change signal
         self.research_view.watchlist_changed.connect(self.market_view._load_watchlist)
+        # Connect screener open research signal
+        self.screener_view.open_research_requested.connect(self._open_research_from_screener)
 
         # Add views to stack
         self.content_stack.addWidget(self.market_view)      # index 0
         self.content_stack.addWidget(self.research_view)    # index 1
         self.content_stack.addWidget(self.portfolio_view)   # index 2
         self.content_stack.addWidget(self.news_view)        # index 3
+        self.content_stack.addWidget(self.screener_view)    # index 4
 
         # Set initial view
         self.sidebar.setCurrentRow(0)
@@ -157,6 +161,7 @@ class StockSenseWindow(QMainWindow):
             ("🔬  Stock Research & Analytics", 1),
             ("💼  Portfolio", 2),
             ("📰  News & AI Brief", 3),
+            ("🔍  Stock Screener", 4),
         ]
 
         for text, index in nav_items:
@@ -184,6 +189,12 @@ class StockSenseWindow(QMainWindow):
         # Wait for thread pool to finish
         self.thread_pool.waitForDone(1000)
         super().closeEvent(event)
+
+    def _open_research_from_screener(self, symbol: str) -> None:
+        """Open a symbol from screener in Research View."""
+        self.research_view.search_and_load(symbol)
+        # Switch to Research View (index 1 in stack = sidebar row 2)
+        self.sidebar.setCurrentRow(2)
 
 
 def launch_gui(settings: Optional[Settings] = None) -> int:

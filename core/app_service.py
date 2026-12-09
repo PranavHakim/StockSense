@@ -25,6 +25,15 @@ from api.analytics import (
     FundamentalAnalysis,
     analyze_stock_fundamentals,
     compare_with_peers,
+    CorrelationMatrix,
+    VaRResult,
+    SectorExposure,
+    HoldingRisk,
+    PortfolioRisk,
+    calculate_correlation_matrix,
+    calculate_var_historical,
+    calculate_beta,
+    analyze_portfolio_risk,
 )
 from api.market import (
     Commodity,
@@ -85,6 +94,28 @@ from core.watchlist import (
     load_watchlist,
     remove_from_watchlist,
 )
+from core.alerts import (
+    Alert,
+    AlertType,
+    AlertCondition,
+    AlertStatus,
+    load_alerts,
+    save_alerts,
+    add_alert,
+    remove_alert,
+    remove_alert_by_id,
+    get_alert_by_id,
+    update_alert,
+    check_all_alerts,
+)
+from core.screener_storage import (
+    ScreenerCriteria,
+    load_screener_presets,
+    save_screener_presets,
+    add_screener_preset,
+    remove_screener_preset,
+    get_screener_preset,
+)
 
 
 @dataclass(slots=True)
@@ -126,9 +157,10 @@ class StockSenseService:
         self._settings = settings or get_settings()
         self._search_engine: CompanySearchEngine | None = None
         self._cache: UnifiedCache = get_cache(self._settings)
+        from api.rate_limiter import RateLimitConfig
+        rpm = getattr(self._settings, "ai_rate_limit_rpm", 30)
         self._rate_limiter = TokenBucketRateLimiter(
-            rpm_limit=self._settings.ai_rate_limit_rpm,
-            capacity=self._settings.ai_rate_limit_rpm,
+            RateLimitConfig(requests_per_minute=rpm)
         )
 
     def _get_search_engine(self) -> CompanySearchEngine:
@@ -342,6 +374,141 @@ class StockSenseService:
         else:
             add_to_watchlist(entry)
             return True  # Added
+
+    # ============================================================
+    # Alerts
+    # ============================================================
+    def get_alerts(self) -> list[Alert]:
+        """Load all alerts.
+
+        Returns:
+            List of Alert objects.
+        """
+        return load_alerts()
+
+    def add_alert(self, alert: Alert) -> Alert:
+        """Add a new alert.
+
+        Args:
+            alert: Alert object to add.
+
+        Returns:
+            The added Alert object.
+        """
+        return add_alert(alert)
+
+    def remove_alert(self, alert: Alert) -> bool:
+        """Remove an alert by object.
+
+        Args:
+            alert: Alert object to remove.
+
+        Returns:
+            True if removed, False if not found.
+        """
+        return remove_alert(alert)
+
+    def remove_alert_by_id(self, alert_id: str) -> bool:
+        """Remove an alert by ID.
+
+        Args:
+            alert_id: Alert ID to remove.
+
+        Returns:
+            True if removed, False if not found.
+        """
+        return remove_alert_by_id(alert_id)
+
+    def get_alert_by_id(self, alert_id: str) -> Alert | None:
+        """Get an alert by ID.
+
+        Args:
+            alert_id: Alert ID to find.
+
+        Returns:
+            Alert object or None if not found.
+        """
+        return get_alert_by_id(alert_id)
+
+    def update_alert(self, alert: Alert) -> Alert | None:
+        """Update an existing alert.
+
+        Args:
+            alert: Alert object with updated fields.
+
+        Returns:
+            Updated Alert object or None if not found.
+        """
+        return update_alert(alert)
+
+    def check_alerts(self) -> list[Alert]:
+        """Check all active alerts against current market data.
+
+        Returns:
+            List of triggered Alert objects.
+        """
+        return check_all_alerts()
+
+    def create_price_alert(
+        self,
+        ticker: str,
+        exchange: str,
+        company_name: str,
+        target_price: float,
+        condition: AlertCondition,
+    ) -> Alert:
+        """Create a price alert.
+
+        Args:
+            ticker: Stock ticker.
+            exchange: Stock exchange.
+            company_name: Company name.
+            target_price: Target price level.
+            condition: Alert condition (ABOVE/BELOW).
+
+        Returns:
+            Created Alert object.
+        """
+        alert = Alert.create_price_alert(
+            ticker=ticker,
+            exchange=exchange,
+            company_name=company_name,
+            target_price=target_price,
+            condition=condition,
+        )
+        return self.add_alert(alert)
+
+    def create_percent_change_alert(
+        self,
+        ticker: str,
+        exchange: str,
+        company_name: str,
+        threshold_pct: float,
+        condition: AlertCondition,
+        period: str = "1d",
+    ) -> Alert:
+        """Create a percent change alert.
+
+        Args:
+            ticker: Stock ticker.
+            exchange: Stock exchange.
+            company_name: Company name.
+            threshold_pct: Percentage threshold.
+            condition: Alert condition (ABOVE/BELOW).
+            period: Time period (1d, 1w, 1m, etc.).
+
+        Returns:
+            Created Alert object.
+        """
+        alert = Alert.create_percent_change_alert(
+            ticker=ticker,
+            exchange=exchange,
+            company_name=company_name,
+            threshold_pct=threshold_pct,
+            condition=condition,
+            period=period,
+        )
+        return self.add_alert(alert)
 
     # ============================================================
     # Portfolio
@@ -587,3 +754,197 @@ class StockSenseService:
     def settings(self) -> Settings:
         """Get the current settings."""
         return self._settings
+
+    # ============================================================
+    # Portfolio Risk Analytics
+    # ============================================================
+    def get_portfolio_risk(
+        self,
+        period_days: int = 252,
+        confidence_level: float = 0.95,
+    ) -> PortfolioRisk:
+        """Perform complete portfolio risk analysis.
+
+        Args:
+            period_days: Lookback period for calculations.
+            confidence_level: VaR confidence level (e.g., 0.95 for 95%).
+
+        Returns:
+            PortfolioRisk object with complete risk metrics.
+        """
+        portfolio = self.get_portfolio()
+        if portfolio is None:
+            from api.analytics import CorrelationMatrix, VaRResult, SectorExposure
+            return PortfolioRisk(
+                portfolio_value=0.0,
+                holdings_risk=[],
+                correlation_matrix=CorrelationMatrix(tickers=[], matrix=[], period_days=period_days),
+                var_result=VaRResult(confidence_level=confidence_level, var_absolute=0, var_percentage=0, method="historical", period_days=period_days, portfolio_value=0),
+                sector_exposure=SectorExposure(sector_allocations={}, sector_values={}, total_value=0, concentration_risk=0, top_sector="", top_sector_pct=0),
+                portfolio_beta=None,
+                portfolio_volatility=0.0,
+                sharpe_ratio=None,
+                sortino_ratio=None,
+                max_drawdown=None,
+            )
+        return analyze_portfolio_risk(portfolio, period_days, confidence_level)
+
+    def get_correlation_matrix(
+        self,
+        period_days: int = 252,
+    ) -> CorrelationMatrix:
+        """Calculate correlation matrix for portfolio holdings.
+
+        Args:
+            period_days: Lookback period for calculations.
+
+        Returns:
+            CorrelationMatrix object.
+        """
+        portfolio = self.get_portfolio()
+        if portfolio is None:
+            from core.portfolio import Holding
+            from api.analytics import CorrelationMatrix
+            return CorrelationMatrix(tickers=[], matrix=[], period_days=period_days)
+        
+        from core.portfolio import Holding, HoldingStatus
+        active_holdings = [h for h in portfolio.holdings if h.status != HoldingStatus.CLOSED and h.current_value and h.current_value > 0]
+        return calculate_correlation_matrix(active_holdings, period_days)
+
+    def get_sector_exposure(self) -> SectorExposure:
+        """Calculate sector exposure and concentration risk.
+
+        Returns:
+            SectorExposure object.
+        """
+        portfolio = self.get_portfolio()
+        if portfolio is None:
+            from api.analytics import SectorExposure
+            return SectorExposure(sector_allocations={}, sector_values={}, total_value=0, concentration_risk=0, top_sector="", top_sector_pct=0)
+        
+        from core.portfolio import Holding, HoldingStatus
+        active_holdings = [h for h in portfolio.holdings if h.status != HoldingStatus.CLOSED and h.current_value and h.current_value > 0]
+        from api.analytics import calculate_sector_exposure
+        return calculate_sector_exposure(active_holdings)
+
+    def get_holding_beta(
+        self,
+        ticker: str,
+        period_days: int = 252,
+    ) -> float | None:
+        """Calculate beta for a specific holding vs market.
+
+        Args:
+            ticker: Stock ticker.
+            period_days: Lookback period.
+
+        Returns:
+            Beta value or None if unavailable.
+        """
+        from api.stock import fetch_historical_prices
+        from api.analytics import calculate_beta, _calculate_returns
+        
+        # Map period days to yfinance period
+        if period_days <= 30:
+            period = "1mo"
+        elif period_days <= 90:
+            period = "3mo"
+        elif period_days <= 180:
+            period = "6mo"
+        elif period_days <= 365:
+            period = "1y"
+        elif period_days <= 730:
+            period = "2y"
+        else:
+            period = "5y"
+        
+        try:
+            holding_prices = fetch_historical_prices(ticker, period)
+            market_prices = fetch_historical_prices("^NSEI", period)
+            
+            if not holding_prices or not market_prices:
+                return None
+            
+            holding_closes = [p.close for p in holding_prices if p.close is not None]
+            market_closes = [p.close for p in market_prices if p.close is not None]
+            
+            if len(holding_closes) < 2 or len(market_closes) < 2:
+                return None
+            
+            holding_returns = _calculate_returns(holding_closes)
+            market_returns = _calculate_returns(market_closes)
+            
+            return calculate_beta(holding_returns, market_returns)
+        except Exception:
+            return None
+
+
+    # ============================================================
+    # Stock Screener
+    # ============================================================
+    def run_screener(
+        self,
+        criteria: ScreenerCriteria,
+        candidate_symbols: list[str] | None = None,
+    ) -> list:
+        """Run the multi-stock screener with given criteria.
+
+        Args:
+            criteria: ScreenerCriteria with filter parameters.
+            candidate_symbols: Optional list of tickers to screen.
+                               If None, uses built-in universe for the exchange.
+
+        Returns:
+            List of ScreenerResult objects matching the criteria.
+        """
+        from api.screener import run_stock_screener
+        return run_stock_screener(criteria, self, candidate_symbols)
+
+    def get_screener_presets(self) -> list[ScreenerCriteria]:
+        """Get all saved screener presets (built-in + custom).
+
+        Returns:
+            List of ScreenerCriteria objects including built-in presets.
+        """
+        from api.screener import get_builtin_presets
+        builtin = get_builtin_presets()
+        custom = load_screener_presets()
+        return builtin + custom
+
+    def save_screener_preset(self, criteria: ScreenerCriteria) -> bool:
+        """Save a custom screener preset.
+
+        Args:
+            criteria: ScreenerCriteria to save.
+
+        Returns:
+            True on success, False on failure.
+        """
+        return add_screener_preset(criteria)
+
+    def delete_screener_preset(self, name: str) -> bool:
+        """Delete a custom screener preset by name.
+
+        Args:
+            name: Name of the preset to delete.
+
+        Returns:
+            True if deleted, False if not found or built-in preset.
+        """
+        # Don't allow deletion of built-in presets
+        from api.screener import get_builtin_presets
+        builtin_names = {p.name for p in get_builtin_presets()}
+        if name in builtin_names:
+            return False
+        return remove_screener_preset(name)
+
+
+_default_service: StockSenseService | None = None
+
+
+def get_service() -> StockSenseService:
+    """Return a shared singleton StockSenseService instance."""
+    global _default_service
+    if _default_service is None:
+        _default_service = StockSenseService()
+    return _default_service

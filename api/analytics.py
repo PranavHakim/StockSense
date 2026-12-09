@@ -841,3 +841,652 @@ def compare_with_peers(
         rankings=rankings,
         vs_peer_avg=vs_peer_avg,
     )
+
+
+# ============================================================
+# Portfolio Risk & Correlation Analytics (v0.6 M2)
+# ============================================================
+
+
+@dataclass(slots=True)
+class CorrelationMatrix:
+    """Portfolio correlation matrix result."""
+    tickers: list[str]
+    matrix: list[list[float]]  # NxN correlation matrix
+    period_days: int
+    generated_at: datetime = field(default_factory=datetime.now)
+
+    def get_correlation(self, ticker1: str, ticker2: str) -> float | None:
+        """Get correlation between two tickers."""
+        try:
+            i = self.tickers.index(ticker1.upper())
+            j = self.tickers.index(ticker2.upper())
+            return self.matrix[i][j]
+        except (ValueError, IndexError):
+            return None
+
+    def get_highly_correlated_pairs(self, threshold: float = 0.7) -> list[tuple[str, str, float]]:
+        """Get pairs with correlation above threshold."""
+        pairs = []
+        for i, t1 in enumerate(self.tickers):
+            for j, t2 in enumerate(self.tickers):
+                if i < j and self.matrix[i][j] >= threshold:
+                    pairs.append((t1, t2, self.matrix[i][j]))
+        return sorted(pairs, key=lambda x: x[2], reverse=True)
+
+
+@dataclass(slots=True)
+class VaRResult:
+    """Value at Risk calculation result."""
+    confidence_level: float  # e.g., 0.95 for 95%
+    var_absolute: float  # Absolute VaR in currency units
+    var_percentage: float  # VaR as percentage of portfolio value
+    method: str  # "historical", "parametric", "monte_carlo"
+    period_days: int
+    portfolio_value: float
+    generated_at: datetime = field(default_factory=datetime.now)
+
+    def __str__(self) -> str:
+        return f"VaR ({self.confidence_level:.0%}, {self.method}): {self.var_percentage:.2f}% (₹{self.var_absolute:,.2f})"
+
+
+@dataclass(slots=True)
+class SectorExposure:
+    """Sector exposure analysis for a portfolio."""
+    sector_allocations: dict[str, float]  # sector -> percentage
+    sector_values: dict[str, float]  # sector -> absolute value
+    total_value: float
+    concentration_risk: float  # Herfindahl-Hirschman Index (0-1)
+    top_sector: str
+    top_sector_pct: float
+    generated_at: datetime = field(default_factory=datetime.now)
+
+    def get_sector_allocation(self, sector: str) -> float:
+        """Get allocation for a sector."""
+        return self.sector_allocations.get(sector.lower(), 0.0)
+
+    def is_overweight(self, sector: str, benchmark: float = 0.25) -> bool:
+        """Check if sector allocation exceeds benchmark."""
+        return self.get_sector_allocation(sector) > benchmark
+
+
+@dataclass(slots=True)
+class HoldingRisk:
+    """Risk metrics for a single holding."""
+    ticker: str
+    exchange: str
+    company_name: str
+    weight: float  # Portfolio weight (0-1)
+    beta: float | None  # Beta vs market
+    var_contribution: float  # Marginal VaR contribution
+    correlation_to_portfolio: float  # Correlation with portfolio returns
+    volatility: float  # Annualized volatility
+    max_drawdown: float | None = None
+
+
+@dataclass(slots=True)
+class PortfolioRisk:
+    """Complete portfolio risk analysis result."""
+    portfolio_value: float
+    holdings_risk: list[HoldingRisk]
+    correlation_matrix: CorrelationMatrix
+    var_result: VaRResult
+    sector_exposure: SectorExposure
+    portfolio_beta: float | None
+    portfolio_volatility: float
+    sharpe_ratio: float | None
+    sortino_ratio: float | None
+    max_drawdown: float | None
+    generated_at: datetime = field(default_factory=datetime.now)
+
+    def get_top_risks(self, n: int = 5) -> list[HoldingRisk]:
+        """Get top N riskiest holdings by VaR contribution."""
+        return sorted(self.holdings_risk, key=lambda h: h.var_contribution, reverse=True)[:n]
+
+    def get_concentrated_holdings(self, threshold: float = 0.15) -> list[HoldingRisk]:
+        """Get holdings with weight above threshold."""
+        return [h for h in self.holdings_risk if h.weight > threshold]
+
+
+def _fetch_price_history(
+    ticker: str,
+    period_days: int = 252,
+) -> list[float]:
+    """Fetch historical close prices for a ticker."""
+    from api.stock import fetch_historical_prices
+    
+    # Map period days to yfinance period
+    if period_days <= 30:
+        period = "1mo"
+    elif period_days <= 90:
+        period = "3mo"
+    elif period_days <= 180:
+        period = "6mo"
+    elif period_days <= 365:
+        period = "1y"
+    elif period_days <= 730:
+        period = "2y"
+    else:
+        period = "5y"
+    
+    try:
+        prices = fetch_historical_prices(ticker, period)
+        if not prices:
+            return []
+        return [p.close for p in prices if p.close is not None]
+    except Exception:
+        return []
+
+
+def _calculate_returns(prices: list[float]) -> list[float]:
+    """Calculate daily returns from price series."""
+    if len(prices) < 2:
+        return []
+    returns = []
+    for i in range(1, len(prices)):
+        if prices[i-1] > 0:
+            returns.append((prices[i] - prices[i-1]) / prices[i-1])
+    return returns
+
+
+def _calculate_portfolio_returns(
+    holdings: list[Holding],
+    period_days: int = 252,
+) -> tuple[list[float], dict[str, list[float]]]:
+    """Calculate portfolio returns and individual holding returns.
+    
+    Returns:
+        tuple of (portfolio_returns, holding_returns_dict)
+    """
+    if not holdings:
+        return [], {}
+    
+    # Fetch price histories for all holdings
+    holding_returns = {}
+    for holding in holdings:
+        prices = _fetch_price_history(holding.ticker, period_days)
+        if prices:
+            returns = _calculate_returns(prices)
+            if returns:
+                holding_returns[holding.ticker] = returns
+    
+    if not holding_returns:
+        return [], {}
+    
+    # Align all return series to the shortest length
+    min_len = min(len(r) for r in holding_returns.values())
+    aligned_returns = {t: r[-min_len:] for t, r in holding_returns.items()}
+    
+    # Calculate portfolio weights
+    total_value = sum(h.current_value or 0 for h in holdings)
+    if total_value <= 0:
+        return [], aligned_returns
+    
+    weights = {}
+    for holding in holdings:
+        if holding.ticker in aligned_returns:
+            value = holding.current_value or 0
+            weights[holding.ticker] = float(value / total_value)
+    
+    # Calculate portfolio returns
+    portfolio_returns = []
+    for i in range(min_len):
+        port_ret = 0.0
+        for ticker, returns in aligned_returns.items():
+            if ticker in weights:
+                port_ret += returns[i] * weights[ticker]
+        portfolio_returns.append(port_ret)
+    
+    return portfolio_returns, aligned_returns
+
+
+def calculate_correlation_matrix(
+    holdings: list[Holding],
+    period_days: int = 252,
+) -> CorrelationMatrix:
+    """Calculate correlation matrix for portfolio holdings."""
+    import numpy as np
+    
+    if len(holdings) < 2:
+        tickers = [h.ticker for h in holdings]
+        return CorrelationMatrix(
+            tickers=tickers,
+            matrix=[[1.0] * len(tickers) for _ in tickers],
+            period_days=period_days,
+        )
+    
+    _, holding_returns = _calculate_portfolio_returns(holdings, period_days)
+    
+    if not holding_returns:
+        tickers = [h.ticker for h in holdings]
+        return CorrelationMatrix(
+            tickers=tickers,
+            matrix=[[1.0] * len(tickers) for _ in tickers],
+            period_days=period_days,
+        )
+    
+    tickers = list(holding_returns.keys())
+    returns_matrix = np.array([holding_returns[t] for t in tickers])
+    
+    # Calculate correlation matrix
+    corr_matrix = np.corrcoef(returns_matrix)
+    
+    # Handle NaN values (replace with 0 for self-correlation, or small value)
+    corr_matrix = np.nan_to_num(corr_matrix, nan=0.0)
+    np.fill_diagonal(corr_matrix, 1.0)
+    
+    return CorrelationMatrix(
+        tickers=tickers,
+        matrix=corr_matrix.tolist(),
+        period_days=period_days,
+    )
+
+
+def calculate_var_historical(
+    portfolio_returns: list[float],
+    portfolio_value: float,
+    confidence_level: float = 0.95,
+) -> VaRResult:
+    """Calculate historical Value at Risk."""
+    import numpy as np
+    
+    if not portfolio_returns:
+        return VaRResult(
+            confidence_level=confidence_level,
+            var_absolute=0.0,
+            var_percentage=0.0,
+            method="historical",
+            period_days=len(portfolio_returns),
+            portfolio_value=portfolio_value,
+        )
+    
+    returns_array = np.array(portfolio_returns)
+    var_percentile = (1 - confidence_level) * 100
+    var_return = np.percentile(returns_array, var_percentile)
+    
+    var_absolute = abs(var_return * portfolio_value)
+    var_percentage = abs(var_return) * 100
+    
+    return VaRResult(
+        confidence_level=confidence_level,
+        var_absolute=var_absolute,
+        var_percentage=var_percentage,
+        method="historical",
+        period_days=len(portfolio_returns),
+        portfolio_value=portfolio_value,
+    )
+
+
+def calculate_beta(
+    holding_returns: list[float],
+    market_returns: list[float],
+) -> float | None:
+    """Calculate beta of a holding vs market."""
+    import numpy as np
+    
+    if not holding_returns or not market_returns:
+        return None
+    
+    min_len = min(len(holding_returns), len(market_returns))
+    if min_len < 2:
+        return None
+    
+    h_returns = np.array(holding_returns[-min_len:])
+    m_returns = np.array(market_returns[-min_len:])
+    
+    covariance = np.cov(h_returns, m_returns)[0, 1]
+    market_variance = np.var(m_returns)
+    
+    if market_variance == 0:
+        return None
+    
+    return float(covariance / market_variance)
+
+
+def calculate_sharpe_ratio(
+    returns: list[float],
+    risk_free_rate: float = 0.07,  # 7% annual risk-free rate for India
+) -> float | None:
+    """Calculate annualized Sharpe ratio."""
+    import numpy as np
+    
+    if not returns or len(returns) < 2:
+        return None
+    
+    returns_array = np.array(returns)
+    excess_returns = returns_array - (risk_free_rate / 252)  # Daily risk-free rate
+    
+    if np.std(excess_returns) == 0:
+        return None
+    
+    sharpe = np.mean(excess_returns) / np.std(excess_returns) * np.sqrt(252)
+    return float(sharpe)
+
+
+def calculate_sortino_ratio(
+    returns: list[float],
+    risk_free_rate: float = 0.07,
+) -> float | None:
+    """Calculate annualized Sortino ratio (downside deviation only)."""
+    import numpy as np
+    
+    if not returns or len(returns) < 2:
+        return None
+    
+    returns_array = np.array(returns)
+    excess_returns = returns_array - (risk_free_rate / 252)
+    
+    downside_returns = excess_returns[excess_returns < 0]
+    if len(downside_returns) == 0:
+        return None
+    
+    downside_std = np.std(downside_returns)
+    if downside_std == 0:
+        return None
+    
+    sortino = np.mean(excess_returns) / downside_std * np.sqrt(252)
+    return float(sortino)
+
+
+def calculate_max_drawdown(returns: list[float]) -> float | None:
+    """Calculate maximum drawdown from returns series."""
+    import numpy as np
+    
+    if not returns:
+        return None
+    
+    returns_array = np.array(returns)
+    cumulative = np.cumprod(1 + returns_array)
+    running_max = np.maximum.accumulate(cumulative)
+    drawdown = (cumulative - running_max) / running_max
+    max_dd = np.min(drawdown)
+    
+    return float(abs(max_dd))
+
+
+def calculate_sector_exposure(
+    holdings: list[Holding],
+) -> SectorExposure:
+    """Calculate sector exposure and concentration risk."""
+    # We need sector info - this requires fetching stock info
+    # For now, use a simplified approach with hardcoded sector mapping
+    # In production, you'd fetch sector from stock info
+    
+    sector_values: dict[str, float] = {}
+    total_value = 0.0
+    
+    for holding in holdings:
+        value = holding.current_value or 0
+        if value <= 0:
+            continue
+        
+        # Use ticker-based sector mapping (simplified)
+        sector = _get_sector_from_ticker(holding.ticker)
+        sector_values[sector] = sector_values.get(sector, 0) + value
+        total_value += value
+    
+    if total_value == 0:
+        return SectorExposure(
+            sector_allocations={},
+            sector_values={},
+            total_value=0.0,
+            concentration_risk=0.0,
+            top_sector="",
+            top_sector_pct=0.0,
+        )
+    
+    # Calculate allocations
+    sector_allocations = {
+        sector: (value / total_value) * 100
+        for sector, value in sector_values.items()
+    }
+    
+    # Concentration risk (Herfindahl-Hirschman Index)
+    weights = [v / total_value for v in sector_values.values()]
+    hhi = sum(w * w for w in weights)
+    
+    # Top sector
+    top_sector = max(sector_allocations.items(), key=lambda x: x[1]) if sector_allocations else ("", 0.0)
+    
+    return SectorExposure(
+        sector_allocations=sector_allocations,
+        sector_values=sector_values,
+        total_value=total_value,
+        concentration_risk=hhi,
+        top_sector=top_sector[0],
+        top_sector_pct=top_sector[1],
+    )
+
+
+def _get_sector_from_ticker(ticker: str) -> str:
+    """Get sector from ticker (simplified mapping)."""
+    # This is a placeholder - in production, fetch from stock info
+    sector_map = {
+        "RELIANCE": "Energy",
+        "TCS": "IT",
+        "INFY": "IT",
+        "HDFCBANK": "Banking",
+        "ICICIBANK": "Banking",
+        "SBIN": "Banking",
+        "HINDUNILVR": "FMCG",
+        "ITC": "FMCG",
+        "BHARTIARTL": "Telecom",
+        "MARUTI": "Auto",
+        "TATAMOTORS": "Auto",
+        "SUNPHARMA": "Pharma",
+        "DRREDDY": "Pharma",
+        "JSWSTEEL": "Metals",
+        "TATASTEEL": "Metals",
+        "ULTRACEMCO": "Cement",
+        "GRASIM": "Cement",
+        "NTPC": "Energy",
+        "POWERGRID": "Energy",
+        "COALINDIA": "Energy",
+        "ONGC": "Energy",
+        "BPCL": "Energy",
+        "HINDALCO": "Metals",
+        "VEDL": "Metals",
+        "BAJFINANCE": "Financial Services",
+        "BAJAJFINSV": "Financial Services",
+        "KOTAKBANK": "Banking",
+        "AXISBANK": "Banking",
+        "LT": "Capital Goods",
+        "M&M": "Auto",
+        "TITAN": "Consumer",
+        "ASIANPAINT": "FMCG",
+        "NESTLEIND": "FMCG",
+        "BRITANNIA": "FMCG",
+        "DABUR": "FMCG",
+        "GODREJCP": "FMCG",
+        "PIDILITIND": "FMCG",
+        "BERGEPAINT": "FMCG",
+        "HAVELLS": "Capital Goods",
+        "SIEMENS": "Capital Goods",
+        "ABB": "Capital Goods",
+        "CROMPTON": "Capital Goods",
+        "POLYCAB": "Capital Goods",
+        "KEI": "Capital Goods",
+        "FINPIPE": "Capital Goods",
+        "ASTRAL": "Capital Goods",
+        "APOLLOHOSP": "Healthcare",
+        "FORTIS": "Healthcare",
+        "MAXHEALTH": "Healthcare",
+        "LUPIN": "Pharma",
+        "CIPLA": "Pharma",
+        "AUROPHARMA": "Pharma",
+        "DIVISLAB": "Pharma",
+        "BIOCON": "Pharma",
+        "TORNTPHARM": "Pharma",
+        "ALKEM": "Pharma",
+        "GLENMARK": "Pharma",
+        "METROPOLIS": "Healthcare",
+        "DRLALPATHL": "Healthcare",
+    }
+    
+    # Extract base ticker (remove .NS/.BO suffix)
+    base_ticker = ticker.split('.')[0].upper()
+    return sector_map.get(base_ticker, "Other")
+
+
+def analyze_portfolio_risk(
+    portfolio,
+    period_days: int = 252,
+    confidence_level: float = 0.95,
+) -> PortfolioRisk:
+    """Perform complete portfolio risk analysis."""
+    from core.portfolio import Holding
+    
+    active_holdings = [h for h in portfolio.holdings if h.status != HoldingStatus.CLOSED and h.current_value and h.current_value > 0]
+    
+    if not active_holdings:
+        return PortfolioRisk(
+            portfolio_value=0.0,
+            holdings_risk=[],
+            correlation_matrix=CorrelationMatrix(tickers=[], matrix=[], period_days=period_days),
+            var_result=VaRResult(confidence_level=confidence_level, var_absolute=0, var_percentage=0, method="historical", period_days=period_days, portfolio_value=0),
+            sector_exposure=SectorExposure(sector_allocations={}, sector_values={}, total_value=0, concentration_risk=0, top_sector="", top_sector_pct=0),
+            portfolio_beta=None,
+            portfolio_volatility=0.0,
+            sharpe_ratio=None,
+            sortino_ratio=None,
+            max_drawdown=None,
+        )
+    
+    portfolio_value = sum(h.current_value or 0 for h in active_holdings)
+    
+    # Calculate correlation matrix
+    correlation_matrix = calculate_correlation_matrix(active_holdings, period_days)
+    
+    # Calculate portfolio returns
+    portfolio_returns, holding_returns = _calculate_portfolio_returns(active_holdings, period_days)
+    
+    # Calculate VaR
+    var_result = calculate_var_historical(portfolio_returns, portfolio_value, confidence_level)
+    
+    # Calculate sector exposure
+    sector_exposure = calculate_sector_exposure(active_holdings)
+    
+    # Fetch market returns (Nifty 50) for beta calculation
+    market_returns = _fetch_market_returns(period_days)
+    
+    # Calculate holding risk metrics
+    holdings_risk = []
+    for holding in active_holdings:
+        if holding.ticker not in holding_returns:
+            continue
+        
+        h_returns = holding_returns[holding.ticker]
+        weight = float((holding.current_value or 0) / portfolio_value)
+        
+        # Beta vs market
+        beta = calculate_beta(h_returns, market_returns) if market_returns else None
+        
+        # Volatility (annualized)
+        import numpy as np
+        volatility = float(np.std(h_returns) * np.sqrt(252)) if h_returns else 0.0
+        
+        # Correlation to portfolio
+        correlation_to_portfolio = 0.0
+        if portfolio_returns and h_returns:
+            min_len = min(len(portfolio_returns), len(h_returns))
+            if min_len >= 2:
+                correlation_to_portfolio = float(np.corrcoef(portfolio_returns[-min_len:], h_returns[-min_len:])[0, 1])
+                if np.isnan(correlation_to_portfolio):
+                    correlation_to_portfolio = 0.0
+        
+        # VaR contribution (marginal VaR approximation)
+        var_contribution = weight * var_result.var_percentage / 100 if var_result.var_percentage > 0 else 0.0
+        
+        # Max drawdown for holding
+        max_dd = calculate_max_drawdown(h_returns)
+        
+        holdings_risk.append(HoldingRisk(
+            ticker=holding.ticker,
+            exchange=holding.exchange,
+            company_name=holding.company_name,
+            weight=weight,
+            beta=beta,
+            var_contribution=var_contribution,
+            correlation_to_portfolio=correlation_to_portfolio,
+            volatility=volatility,
+            max_drawdown=max_dd,
+        ))
+    
+    # Portfolio-level metrics
+    portfolio_beta = None
+    if market_returns and portfolio_returns:
+        portfolio_beta = calculate_beta(portfolio_returns, market_returns)
+    
+    portfolio_volatility = float(np.std(portfolio_returns) * np.sqrt(252)) if portfolio_returns else 0.0
+    sharpe_ratio = calculate_sharpe_ratio(portfolio_returns)
+    sortino_ratio = calculate_sortino_ratio(portfolio_returns)
+    max_drawdown = calculate_max_drawdown(portfolio_returns)
+    
+    return PortfolioRisk(
+        portfolio_value=portfolio_value,
+        holdings_risk=holdings_risk,
+        correlation_matrix=correlation_matrix,
+        var_result=var_result,
+        sector_exposure=sector_exposure,
+        portfolio_beta=portfolio_beta,
+        portfolio_volatility=portfolio_volatility,
+        sharpe_ratio=sharpe_ratio,
+        sortino_ratio=sortino_ratio,
+        max_drawdown=max_drawdown,
+    )
+
+
+def _fetch_market_returns(period_days: int = 252) -> list[float]:
+    """Fetch Nifty 50 returns as market benchmark."""
+    from api.stock import fetch_historical_prices
+    
+    if period_days <= 30:
+        period = "1mo"
+    elif period_days <= 90:
+        period = "3mo"
+    elif period_days <= 180:
+        period = "6mo"
+    elif period_days <= 365:
+        period = "1y"
+    elif period_days <= 730:
+        period = "2y"
+    else:
+        period = "5y"
+    
+    try:
+        prices = fetch_historical_prices("^NSEI", period)  # Nifty 50 index
+        if not prices:
+            return []
+        closes = [p.close for p in prices if p.close is not None]
+        return _calculate_returns(closes)
+    except Exception:
+        return []
+
+
+__all__ = [
+    # Existing exports
+    "HealthGrade",
+    "SignalStrength",
+    "FinancialRatios",
+    "ScoreComponent",
+    "StockScore",
+    "PeerComparison",
+    "FundamentalAnalysis",
+    "analyze_stock_fundamentals",
+    "format_fundamental_analysis",
+    "compare_with_peers",
+    # New risk analytics exports
+    "CorrelationMatrix",
+    "VaRResult",
+    "SectorExposure",
+    "HoldingRisk",
+    "PortfolioRisk",
+    "calculate_correlation_matrix",
+    "calculate_var_historical",
+    "calculate_beta",
+    "calculate_sharpe_ratio",
+    "calculate_sortino_ratio",
+    "calculate_max_drawdown",
+    "calculate_sector_exposure",
+    "analyze_portfolio_risk",
+]

@@ -238,6 +238,12 @@ def reset_settings() -> None:
     _SETTINGS = None
 
 
+
+    @property
+    def portfolio_file_path(self) -> Path:
+        """Compatibility alias for portfolio JSON file path."""
+        return getattr(self, "portfolio_path", Path("data/portfolio.json"))
+
 def apply_cli_overrides(
     no_cache: bool = False,
     force_refresh: bool = False,

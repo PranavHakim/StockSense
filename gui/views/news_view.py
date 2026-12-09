@@ -163,7 +163,7 @@ class NewsView(QWidget):
             row = self.news_table.rowCount()
             self.news_table.insertRow(row)
 
-            self.news_table.setItem(row, 0, QTableWidgetItem(article.title))
+            self.news_table.setItem(row, 0, QTableWidgetItem(getattr(article, "title", getattr(getattr(article, "article", None), "title", getattr(article, "headline", "")))))
 
             source = getattr(article, 'source', 'Unknown')
             self.news_table.setItem(row, 1, QTableWidgetItem(source))

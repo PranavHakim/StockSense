@@ -61,6 +61,7 @@ from ui.display import (
     show_enhanced_news,
     show_news_summary_stats,
     display_technical_analysis,
+    display_screener_results,
 )
 from export import export_result_to_excel
 from api.market import MarketIndex, fetch_commodities, fetch_currency_rates, fetch_global_indices, fetch_market_movers, fetch_market_overview
@@ -87,6 +88,13 @@ from api.analytics import (
     analyze_stock_fundamentals,
     compare_with_peers,
     format_fundamental_analysis,
+    CorrelationMatrix,
+    VaRResult,
+    SectorExposure,
+    HoldingRisk,
+    PortfolioRisk,
+    analyze_portfolio_risk,
+    calculate_correlation_matrix,
 )
 from utils.paths import log_file
 from core.search import CompanySearchEngine, CompanySearchError, ListedCompany
@@ -96,6 +104,17 @@ from core.watchlist import (
     is_in_watchlist,
     load_watchlist,
     remove_from_watchlist,
+)
+from core.alerts import (
+    Alert,
+    AlertType,
+    AlertCondition,
+    AlertStatus,
+    load_alerts,
+    save_alerts,
+    add_alert,
+    remove_alert,
+    check_all_alerts,
 )
 from api.stock import StockDataError, StockInfo, fetch_dividend_history, fetch_historical_prices, fetch_quarterly_results, fetch_shareholding_pattern, fetch_stock_info
 from core.cache_config import apply_cli_overrides
@@ -327,6 +346,9 @@ def main(argv: list[str] | None = None) -> None:
                 handle_portfolio_menu(state)
 
             elif choice == 12:
+                handle_stock_screener(state)
+
+            elif choice == 13:
                 show_exit_message()
                 time.sleep(1)
                 break
@@ -1266,6 +1288,12 @@ def handle_portfolio_menu(state: SessionState) -> None:
             console.input("\nPress Enter to return...")
 
         elif choice == 7:
+            handle_alerts_menu(state)
+
+        elif choice == 8:
+            handle_portfolio_risk_menu(state)
+
+        elif choice == 9:
             break
 
 
@@ -1561,6 +1589,835 @@ def handle_delete_portfolio() -> None:
         logging.exception("Delete failed.")
         show_error(f"Delete failed: {exc}")
     console.input("\nPress Enter to return...")
+
+
+# ============================================================
+# Alerts Management
+# ============================================================
+def handle_alerts_menu(state: SessionState) -> None:
+    """Alerts management submenu."""
+    while True:
+        console.clear()
+        show_alerts_menu()
+        choice = ask_alerts_menu_choice()
+
+        if choice == 1:
+            handle_list_alerts()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 2:
+            handle_add_alert(state)
+
+        elif choice == 3:
+            handle_remove_alert()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 4:
+            handle_check_alerts()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 5:
+            break
+
+
+def show_alerts_menu() -> None:
+    """Display the alerts management menu."""
+    table = Table(show_header=False, box=None, padding=(0, 3))
+    table.add_column("Option", style="bold yellow", justify="right", no_wrap=True)
+    table.add_column("Action", style="white")
+    table.add_row("[bold bright_yellow][1][/bold bright_yellow]", "List All Alerts")
+    table.add_row("[bold bright_yellow][2][/bold bright_yellow]", "Add Price Alert")
+    table.add_row("[bold bright_yellow][3][/bold bright_yellow]", "Remove Alert")
+    table.add_row("[bold bright_yellow][4][/bold bright_yellow]", "Check Alerts Now")
+    table.add_row("[bold bright_yellow][5][/bold bright_yellow]", "Back to Portfolio Menu")
+    console.print(
+        _responsive_panel(
+            Align.center(table),
+            title="Alerts Management",
+            border_style="bright_cyan",
+        )
+    )
+
+
+def ask_alerts_menu_choice() -> int:
+    """Ask the user for an alerts menu choice."""
+    choice = IntPrompt.ask(
+        "[bold bright_cyan]Select an option[/bold bright_cyan]",
+        choices=["1", "2", "3", "4", "5"],
+    )
+    return choice
+
+
+def handle_list_alerts() -> None:
+    """List all alerts."""
+    console.clear()
+    alerts = load_alerts()
+    if not alerts:
+        console.print("[yellow]No alerts configured.[/yellow]")
+        return
+    
+    from rich.table import Table
+    table = Table(title="Alerts", show_header=True, show_lines=True)
+    table.add_column("ID", style="dim")
+    table.add_column("Ticker", style="bold")
+    table.add_column("Type", style="cyan")
+    table.add_column("Condition", style="yellow")
+    table.add_column("Target", style="green")
+    table.add_column("Status", style="magenta")
+    table.add_column("Created", style="dim")
+    
+    for alert in alerts:
+        target = f"₹{alert.target_price}" if alert.target_price else f"{alert.threshold_pct}% ({alert.period})"
+        status_color = {
+            "active": "green",
+            "triggered": "red",
+            "acknowledged": "yellow",
+            "disabled": "dim",
+        }.get(alert.status.value, "white")
+        table.add_row(
+            alert.id[:8],
+            alert.ticker,
+            alert.alert_type.value,
+            alert.condition.value,
+            target,
+            f"[{status_color}]{alert.status.value}[/{status_color}]",
+            alert.created_at.strftime("%Y-%m-%d %H:%M"),
+        )
+    console.print(table)
+
+
+def handle_add_alert(state: SessionState) -> None:
+    """Add a new price alert."""
+    console.clear()
+    console.print("[bold]Add Price Alert[/bold]\n")
+    
+    # Get stock from user
+    company = ask_company_selection()
+    if not company:
+        return
+    
+    try:
+        stock = fetch_stock_info(company.ticker)
+    except Exception as exc:
+        show_error(f"Could not fetch stock info: {exc}")
+        return
+    
+    console.print(f"Current price: [bold]₹{stock.current_price:.2f}[/bold]")
+    
+    # Get target price
+    target_price = Prompt.ask("Target price (₹)")
+    try:
+        target_price = float(target_price)
+    except ValueError:
+        show_error("Invalid price.")
+        return
+    
+    # Get condition
+    console.print("\n[1] Above target\n[2] Below target")
+    condition_choice = Prompt.ask("Select condition", choices=["1", "2"])
+    condition = AlertCondition.ABOVE if condition_choice == "1" else AlertCondition.BELOW
+    
+    # Create alert
+    alert = Alert.create_price_alert(
+        ticker=stock.ticker,
+        exchange=stock.exchange,
+        company_name=stock.company_name,
+        target_price=target_price,
+        condition=condition,
+    )
+    add_alert(alert)
+    show_success(f"Alert created: {stock.ticker} {condition.value} ₹{target_price:.2f}")
+    console.input("\nPress Enter to return...")
+
+
+def handle_remove_alert() -> None:
+    """Remove an alert."""
+    console.clear()
+    alerts = load_alerts()
+    if not alerts:
+        console.print("[yellow]No alerts to remove.[/yellow]")
+        return
+    
+    from rich.table import Table
+    table = Table(title="Select Alert to Remove", show_header=True, show_lines=True)
+    table.add_column("#", style="dim")
+    table.add_column("Ticker", style="bold")
+    table.add_column("Type", style="cyan")
+    table.add_column("Condition", style="yellow")
+    table.add_column("Target", style="green")
+    table.add_column("Status", style="magenta")
+    
+    for i, alert in enumerate(alerts, 1):
+        target = f"₹{alert.target_price}" if alert.target_price else f"{alert.threshold_pct}% ({alert.period})"
+        table.add_row(
+            str(i),
+            alert.ticker,
+            alert.alert_type.value,
+            alert.condition.value,
+            target,
+            alert.status.value,
+        )
+    console.print(table)
+    
+    choice = Prompt.ask("Select alert number to remove (or 'cancel')", choices=[str(i) for i in range(1, len(alerts) + 1)] + ["cancel"])
+    if choice == "cancel":
+        return
+    
+    alert = alerts[int(choice) - 1]
+    remove_alert(alert)
+    show_success(f"Alert removed: {alert.ticker}")
+    console.input("\nPress Enter to return...")
+
+
+def handle_check_alerts() -> None:
+    """Check all alerts against current market data."""
+    console.clear()
+    console.print("[bold]Checking alerts...[/bold]\n")
+    
+    triggered = check_all_alerts()
+    
+    if triggered:
+        console.print(f"[bold red]{len(triggered)} alert(s) triggered:[/bold red]\n")
+        from rich.table import Table
+        table = Table(title="Triggered Alerts", show_header=True, show_lines=True)
+        table.add_column("Ticker", style="bold")
+        table.add_column("Type", style="cyan")
+        table.add_column("Condition", style="yellow")
+        table.add_column("Target", style="green")
+        table.add_column("Current", style="bright_white")
+        table.add_column("Triggered At", style="dim")
+        
+        for alert in triggered:
+            target = f"₹{alert.target_price}" if alert.target_price else f"{alert.threshold_pct}%"
+            # We'd need to fetch current price - simplified for now
+            table.add_row(
+                alert.ticker,
+                alert.alert_type.value,
+                alert.condition.value,
+                target,
+                "N/A",
+                alert.triggered_at.strftime("%Y-%m-%d %H:%M") if alert.triggered_at else "N/A",
+            )
+        console.print(table)
+    else:
+        console.print("[green]No alerts triggered.[/green]")
+
+
+# ============================================================
+# Portfolio Risk Analytics
+# ============================================================
+def handle_portfolio_risk_menu(state: SessionState) -> None:
+    """Portfolio risk analytics submenu."""
+    while True:
+        console.clear()
+        show_portfolio_risk_menu()
+        choice = ask_portfolio_risk_menu_choice()
+
+        if choice == 1:
+            handle_view_portfolio_risk()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 2:
+            handle_view_correlation_matrix()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 3:
+            handle_view_sector_exposure()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 4:
+            handle_view_holding_risk()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 5:
+            break
+
+
+def show_portfolio_risk_menu() -> None:
+    """Display the portfolio risk analytics menu."""
+    table = Table(show_header=False, box=None, padding=(0, 3))
+    table.add_column("Option", style="bold yellow", justify="right", no_wrap=True)
+    table.add_column("Action", style="white")
+    table.add_row("[bold bright_yellow][1][/bold bright_yellow]", "Full Risk Report")
+    table.add_row("[bold bright_yellow][2][/bold bright_yellow]", "Correlation Matrix")
+    table.add_row("[bold bright_yellow][3][/bold bright_yellow]", "Sector Exposure")
+    table.add_row("[bold bright_yellow][4][/bold bright_yellow]", "Holding Risk Breakdown")
+    table.add_row("[bold bright_yellow][5][/bold bright_yellow]", "Back to Portfolio Menu")
+    console.print(
+        _responsive_panel(
+            Align.center(table),
+            title="Portfolio Risk Analytics",
+            border_style="bright_red",
+        )
+    )
+
+
+def ask_portfolio_risk_menu_choice() -> int:
+    """Ask the user for a portfolio risk menu choice."""
+    choice = IntPrompt.ask(
+        "[bold bright_cyan]Select an option[/bold bright_cyan]",
+        choices=["1", "2", "3", "4", "5"],
+    )
+    return choice
+
+
+def handle_view_portfolio_risk() -> None:
+    """Show full portfolio risk report."""
+    console.clear()
+    console.print("[bold]Calculating portfolio risk...[/bold]\n")
+    
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+    
+    risk = analyze_portfolio_risk(portfolio)
+    
+    # Portfolio summary
+    console.print(f"[bold]Portfolio Value:[/bold] ₹{risk.portfolio_value:,.2f}")
+    console.print(f"[bold]VaR (95%):[/bold] {risk.var_result.var_percentage:.2f}% (₹{risk.var_result.var_absolute:,.2f})")
+    console.print(f"[bold]Portfolio Volatility:[/bold] {risk.portfolio_volatility:.2f}%")
+    if risk.portfolio_beta:
+        console.print(f"[bold]Portfolio Beta:[/bold] {risk.portfolio_beta:.2f}")
+    if risk.sharpe_ratio:
+        console.print(f"[bold]Sharpe Ratio:[/bold] {risk.sharpe_ratio:.2f}")
+    if risk.sortino_ratio:
+        console.print(f"[bold]Sortino Ratio:[/bold] {risk.sortino_ratio:.2f}")
+    if risk.max_drawdown:
+        console.print(f"[bold]Max Drawdown:[/bold] {risk.max_drawdown:.2f}%")
+    console.print()
+    
+    # Sector exposure
+    console.print(f"[bold]Top Sector:[/bold] {risk.sector_exposure.top_sector} ({risk.sector_exposure.top_sector_pct:.1f}%)")
+    console.print(f"[bold]Concentration Risk (HHI):[/bold] {risk.sector_exposure.concentration_risk:.3f}")
+    console.print()
+    
+    # Top risks
+    if risk.holdings_risk:
+        console.print("[bold]Top Risk Holdings:[/bold]")
+        from rich.table import Table
+        table = Table(show_header=True, show_lines=True)
+        table.add_column("Ticker", style="bold")
+        table.add_column("Weight", justify="right")
+        table.add_column("Beta", justify="right")
+        table.add_column("Volatility", justify="right")
+        table.add_column("Corr to Port", justify="right")
+        table.add_column("VaR Contrib", justify="right")
+        table.add_column("Max DD", justify="right")
+        
+        for hrisk in risk.get_top_risks(5):
+            table.add_row(
+                hrisk.ticker,
+                f"{hrisk.weight:.1%}",
+                f"{hrisk.beta:.2f}" if hrisk.beta else "N/A",
+                f"{hrisk.volatility:.1f}%",
+                f"{hrisk.correlation_to_portfolio:.2f}",
+                f"{hrisk.var_contribution:.2f}%",
+                f"{hrisk.max_drawdown:.1f}%" if hrisk.max_drawdown else "N/A",
+            )
+        console.print(table)
+    
+    # Highly correlated pairs
+    corr_pairs = risk.correlation_matrix.get_highly_correlated_pairs(0.7)
+    if corr_pairs:
+        console.print()
+        console.print("[bold yellow]Highly Correlated Pairs (>0.7):[/bold yellow]")
+        for t1, t2, corr in corr_pairs:
+            console.print(f"  {t1} - {t2}: {corr:.2f}")
+
+
+def handle_view_correlation_matrix() -> None:
+    """Show correlation matrix."""
+    console.clear()
+    console.print("[bold]Calculating correlation matrix...[/bold]\n")
+    
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+    
+    from core.portfolio import HoldingStatus
+    active_holdings = [h for h in portfolio.holdings if h.status != HoldingStatus.CLOSED and h.current_value and h.current_value > 0]
+    
+    if len(active_holdings) < 2:
+        console.print("[yellow]Need at least 2 holdings for correlation matrix.[/yellow]")
+        return
+    
+    corr = calculate_correlation_matrix(active_holdings)
+    
+    from rich.table import Table
+    table = Table(title="Correlation Matrix", show_header=True, show_lines=True)
+    table.add_column("", style="bold")
+    for ticker in corr.tickers:
+        table.add_column(ticker, justify="right")
+    
+    for i, ticker in enumerate(corr.tickers):
+        row = [ticker]
+        for j in range(len(corr.tickers)):
+            val = corr.matrix[i][j]
+            color = "green" if val > 0.5 else ("red" if val < -0.5 else "white")
+            row.append(f"[{color}]{val:.2f}[/{color}]")
+        table.add_row(*row)
+    console.print(table)
+
+
+def handle_view_sector_exposure() -> None:
+    """Show sector exposure."""
+    console.clear()
+    console.print("[bold]Calculating sector exposure...[/bold]\n")
+    
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+    
+    from core.portfolio import HoldingStatus
+    active_holdings = [h for h in portfolio.holdings if h.status != HoldingStatus.CLOSED and h.current_value and h.current_value > 0]
+    
+    if not active_holdings:
+        console.print("[yellow]No active holdings.[/yellow]")
+        return
+    
+    from api.analytics import calculate_sector_exposure
+    sector_exp = calculate_sector_exposure(active_holdings)
+    
+    console.print(f"[bold]Total Portfolio Value:[/bold] ₹{sector_exp.total_value:,.2f}")
+    console.print(f"[bold]Concentration Risk (HHI):[/bold] {sector_exp.concentration_risk:.3f}")
+    console.print(f"[bold]Top Sector:[/bold] {sector_exp.top_sector} ({sector_exp.top_sector_pct:.1f}%)")
+    console.print()
+    
+    from rich.table import Table
+    table = Table(title="Sector Allocation", show_header=True, show_lines=True)
+    table.add_column("Sector", style="bold")
+    table.add_column("Allocation", justify="right")
+    table.add_column("Value", justify="right")
+    
+    for sector, pct in sorted(sector_exp.sector_allocations.items(), key=lambda x: -x[1]):
+        value = sector_exp.sector_values[sector]
+        table.add_row(sector, f"{pct:.1f}%", f"₹{value:,.2f}")
+    console.print(table)
+
+
+def handle_view_holding_risk() -> None:
+    """Show detailed holding risk breakdown."""
+    console.clear()
+    console.print("[bold]Calculating holding risk...[/bold]\n")
+    
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+    
+    risk = analyze_portfolio_risk(portfolio)
+    
+    if not risk.holdings_risk:
+        console.print("[yellow]No holdings with risk data.[/yellow]")
+        return
+    
+    from rich.table import Table
+    table = Table(title="Holding Risk Breakdown", show_header=True, show_lines=True)
+    table.add_column("Ticker", style="bold")
+    table.add_column("Company", style="white")
+    table.add_column("Weight", justify="right")
+    table.add_column("Beta", justify="right")
+    table.add_column("Volatility", justify="right")
+    table.add_column("Corr to Port", justify="right")
+    table.add_column("VaR Contrib", justify="right")
+    table.add_column("Max DD", justify="right")
+    
+    for hrisk in sorted(risk.holdings_risk, key=lambda h: h.var_contribution, reverse=True):
+        table.add_row(
+            hrisk.ticker,
+            hrisk.company_name[:30],
+            f"{hrisk.weight:.1%}",
+            f"{hrisk.beta:.2f}" if hrisk.beta else "N/A",
+            f"{hrisk.volatility:.1f}%",
+            f"{hrisk.correlation_to_portfolio:.2f}",
+            f"{hrisk.var_contribution:.2f}%",
+            f"{hrisk.max_drawdown:.1f}%" if hrisk.max_drawdown else "N/A",
+        )
+    console.print(table)
+
+    # Concentrated holdings
+    concentrated = risk.get_concentrated_holdings(0.15)
+    if concentrated:
+        console.print()
+        console.print("[bold yellow]Concentrated Holdings (>15%):[/bold yellow]")
+        for h in concentrated:
+            console.print(f"  {h.ticker}: {h.weight:.1%}")
+
+
+# ============================================================
+# Stock Screener
+# ============================================================
+def handle_stock_screener(state: SessionState) -> None:
+    """Handle the stock screener menu."""
+    from core.app_service import get_service
+    from api.screener import ScreenerCriteria, get_builtin_presets
+    from core.screener_storage import load_screener_presets, add_screener_preset, get_screener_preset
+
+    service = get_service()
+    
+    while True:
+        console.clear()
+        console.print("[bold]Stock Screener[/bold]\n")
+        
+        # Get all presets (built-in + custom)
+        builtin_presets = get_builtin_presets()
+        custom_presets = load_screener_presets()
+        all_presets = builtin_presets + custom_presets
+        
+        # Display menu
+        console.print("[1] Run Screener with Preset")
+        console.print("[2] Create Custom Filter")
+        console.print("[3] View Saved Presets")
+        console.print("[4] Save Current Filter as Preset")
+        console.print("[5] Delete Custom Preset")
+        console.print("[6] Back to Main Menu\n")
+        
+        choice = Prompt.ask(
+            "[bold bright_cyan]Select an option[/bold bright_cyan]",
+            choices=["1", "2", "3", "4", "5", "6"],
+            default="1",
+        )
+        
+        if choice == "1":
+            # Run screener with preset
+            if not all_presets:
+                console.print("[yellow]No presets available.[/yellow]")
+                console.input("\nPress Enter to continue...")
+                continue
+            
+            console.clear()
+            console.print("[bold]Select a Preset:[/bold]\n")
+            for i, preset in enumerate(all_presets, 1):
+                preset_type = "[bright_cyan](built-in)[/bright_cyan]" if preset in builtin_presets else "[green](custom)[/green]"
+                console.print(f"  [{i}] {preset.name} {preset_type}")
+            
+            preset_choices = [str(i) for i in range(1, len(all_presets) + 1)] + ["cancel"]
+            preset_choice = Prompt.ask(
+                "Select preset number (or 'cancel')",
+                choices=preset_choices,
+                default="cancel",
+            )
+            
+            if preset_choice == "cancel":
+                continue
+            
+            criteria = all_presets[int(preset_choice) - 1]
+            console.clear()
+            console.print(f"[bold]Running screener: {criteria.name}[/bold]\n")
+            
+            try:
+                with console.status(
+                    build_loading_message("Screening stocks..."),
+                    spinner="dots",
+                ):
+                    results = service.run_screener(criteria)
+                
+                display_screener_results(results, criteria)
+            
+            except Exception as exc:
+                logging.exception("Screener failed.")
+                show_error(f"Screener failed: {exc}")
+                console.input("\nPress Enter to continue...")
+        
+        elif choice == "2":
+            # Create custom filter
+            console.clear()
+            console.print("[bold]Create Custom Filter[/bold]\n")
+            console.print("Press Enter to skip any filter.\n")
+            
+            # Exchange
+            console.print("[1] ALL (all exchanges)")
+            console.print("[2] NSE (India NSE)")
+            console.print("[3] BSE (India BSE)")
+            console.print("[4] US (US markets)")
+            exchange_choice = Prompt.ask(
+                "Select exchange",
+                choices=["1", "2", "3", "4", ""],
+                default="1",
+            )
+            exchange_map = {"1": "ALL", "2": "NSE", "3": "BSE", "4": "US"}
+            exchange = exchange_map.get(exchange_choice, "ALL")
+            
+            # Sector
+            sector = Prompt.ask("Sector (optional)", default="")
+            sector = sector if sector else None
+            
+            # P/E range
+            min_pe_str = Prompt.ask("Min P/E (optional)", default="")
+            max_pe_str = Prompt.ask("Max P/E (optional)", default="")
+            min_pe = float(min_pe_str) if min_pe_str else None
+            max_pe = float(max_pe_str) if max_pe_str else None
+            
+            # Min ROE
+            min_roe_str = Prompt.ask("Min ROE % (optional)", default="")
+            min_roe = float(min_roe_str) if min_roe_str else None
+            
+            # Market Cap range (in Crores)
+            min_mcap_str = Prompt.ask("Min Market Cap Cr (optional)", default="")
+            max_mcap_str = Prompt.ask("Max Market Cap Cr (optional)", default="")
+            min_market_cap = float(min_mcap_str) if min_mcap_str else None
+            max_market_cap = float(max_mcap_str) if max_mcap_str else None
+            
+            # RSI range
+            min_rsi_str = Prompt.ask("Min RSI (optional)", default="")
+            max_rsi_str = Prompt.ask("Max RSI (optional)", default="")
+            min_rsi = float(min_rsi_str) if min_rsi_str else None
+            max_rsi = float(max_rsi_str) if max_rsi_str else None
+            
+            # Trend Regime
+            console.print("[1] BULLISH")
+            console.print("[2] BEARISH")
+            console.print("[3] SIDEWAYS")
+            console.print("[4] Any (no filter)")
+            trend_choice = Prompt.ask(
+                "Trend Regime",
+                choices=["1", "2", "3", "4", ""],
+                default="4",
+            )
+            trend_map = {"1": "BULLISH", "2": "BEARISH", "3": "SIDEWAYS"}
+            trend_regime = trend_map.get(trend_choice)
+            
+            # Limit
+            limit_str = Prompt.ask("Max results", default="25")
+            try:
+                limit = int(limit_str)
+            except ValueError:
+                limit = 25
+            
+            # Create criteria
+            criteria = ScreenerCriteria(
+                name="Custom",
+                exchange=exchange,
+                sector=sector,
+                min_pe=min_pe,
+                max_pe=max_pe,
+                min_roe=min_roe,
+                min_market_cap=min_market_cap,
+                max_market_cap=max_market_cap,
+                min_rsi=min_rsi,
+                max_rsi=max_rsi,
+                trend_regime=trend_regime,
+                limit=limit,
+            )
+            
+            # Run screener
+            console.clear()
+            console.print(f"[bold]Running custom screener...[/bold]\n")
+            
+            try:
+                with console.status(
+                    build_loading_message("Screening stocks..."),
+                    spinner="dots",
+                ):
+                    results = service.run_screener(criteria)
+                
+                display_screener_results(results, criteria)
+            
+            except Exception as exc:
+                logging.exception("Screener failed.")
+                show_error(f"Screener failed: {exc}")
+                console.input("\nPress Enter to continue...")
+        
+        elif choice == "3":
+            # View saved presets
+            console.clear()
+            console.print("[bold]Saved Presets:[/bold]\n")
+            
+            if not all_presets:
+                console.print("[yellow]No presets saved.[/yellow]")
+            else:
+                for i, preset in enumerate(all_presets, 1):
+                    preset_type = "[bright_cyan](built-in)[/bright_cyan]" if preset in builtin_presets else "[green](custom)[/green]"
+                    console.print(f"  [{i}] {preset.name} {preset_type}")
+                    # Show criteria summary
+                    parts = []
+                    if preset.exchange != "ALL":
+                        parts.append(f"Exchange: {preset.exchange}")
+                    if preset.sector:
+                        parts.append(f"Sector: {preset.sector}")
+                    if preset.min_pe or preset.max_pe:
+                        parts.append(f"P/E: {preset.min_pe or 0}-{preset.max_pe or '∞'}")
+                    if preset.min_roe:
+                        parts.append(f"Min ROE: {preset.min_roe}%")
+                    if preset.min_market_cap or preset.max_market_cap:
+                        parts.append(f"Mkt Cap: {preset.min_market_cap or 0}-{preset.max_market_cap or '∞'} Cr")
+                    if preset.min_rsi or preset.max_rsi:
+                        parts.append(f"RSI: {preset.min_rsi or 0}-{preset.max_rsi or 100}")
+                    if preset.trend_regime:
+                        parts.append(f"Trend: {preset.trend_regime}")
+                    if parts:
+                        console.print(f"      Filters: {' | '.join(parts)}")
+                    console.print(f"      Limit: {preset.limit}")
+                    console.print()
+            
+            console.input("\nPress Enter to continue...")
+        
+        elif choice == "4":
+            # Save current filter as preset
+            console.clear()
+            console.print("[bold]Save Custom Filter as Preset[/bold]\n")
+            
+            # We need to have run a custom filter first - for now just let them create one
+            # and offer to save it. Let's reuse the custom filter creation flow.
+            console.print("Create a filter first, then you'll be prompted to save it.\n")
+            console.input("Press Enter to create a filter...")
+            
+            # Reuse the custom filter creation logic
+            console.clear()
+            console.print("[bold]Create Custom Filter to Save[/bold]\n")
+            console.print("Press Enter to skip any filter.\n")
+            
+            # Exchange
+            console.print("[1] ALL (all exchanges)")
+            console.print("[2] NSE (India NSE)")
+            console.print("[3] BSE (India BSE)")
+            console.print("[4] US (US markets)")
+            exchange_choice = Prompt.ask(
+                "Select exchange",
+                choices=["1", "2", "3", "4", ""],
+                default="1",
+            )
+            exchange_map = {"1": "ALL", "2": "NSE", "3": "BSE", "4": "US"}
+            exchange = exchange_map.get(exchange_choice, "ALL")
+            
+            # Sector
+            sector = Prompt.ask("Sector (optional)", default="")
+            sector = sector if sector else None
+            
+            # P/E range
+            min_pe_str = Prompt.ask("Min P/E (optional)", default="")
+            max_pe_str = Prompt.ask("Max P/E (optional)", default="")
+            min_pe = float(min_pe_str) if min_pe_str else None
+            max_pe = float(max_pe_str) if max_pe_str else None
+            
+            # Min ROE
+            min_roe_str = Prompt.ask("Min ROE % (optional)", default="")
+            min_roe = float(min_roe_str) if min_roe_str else None
+            
+            # Market Cap range (in Crores)
+            min_mcap_str = Prompt.ask("Min Market Cap Cr (optional)", default="")
+            max_mcap_str = Prompt.ask("Max Market Cap Cr (optional)", default="")
+            min_market_cap = float(min_mcap_str) if min_mcap_str else None
+            max_market_cap = float(max_mcap_str) if max_mcap_str else None
+            
+            # RSI range
+            min_rsi_str = Prompt.ask("Min RSI (optional)", default="")
+            max_rsi_str = Prompt.ask("Max RSI (optional)", default="")
+            min_rsi = float(min_rsi_str) if min_rsi_str else None
+            max_rsi = float(max_rsi_str) if max_rsi_str else None
+            
+            # Trend Regime
+            console.print("[1] BULLISH")
+            console.print("[2] BEARISH")
+            console.print("[3] SIDEWAYS")
+            console.print("[4] Any (no filter)")
+            trend_choice = Prompt.ask(
+                "Trend Regime",
+                choices=["1", "2", "3", "4", ""],
+                default="4",
+            )
+            trend_map = {"1": "BULLISH", "2": "BEARISH", "3": "SIDEWAYS"}
+            trend_regime = trend_map.get(trend_choice)
+            
+            # Limit
+            limit_str = Prompt.ask("Max results", default="25")
+            try:
+                limit = int(limit_str)
+            except ValueError:
+                limit = 25
+            
+            # Preset name
+            name = Prompt.ask("Preset name", default="My Custom Filter")
+            
+            criteria = ScreenerCriteria(
+                name=name,
+                exchange=exchange,
+                sector=sector,
+                min_pe=min_pe,
+                max_pe=max_pe,
+                min_roe=min_roe,
+                min_market_cap=min_market_cap,
+                max_market_cap=max_market_cap,
+                min_rsi=min_rsi,
+                max_rsi=max_rsi,
+                trend_regime=trend_regime,
+                limit=limit,
+            )
+            
+            if add_screener_preset(criteria):
+                show_success(f"Preset '{name}' saved successfully.")
+            else:
+                show_error("Failed to save preset.")
+            
+            console.input("\nPress Enter to continue...")
+        
+        elif choice == "5":
+            # Delete custom preset
+            console.clear()
+            console.print("[bold]Delete Custom Preset[/bold]\n")
+            
+            if not custom_presets:
+                console.print("[yellow]No custom presets to delete.[/yellow]")
+                console.input("\nPress Enter to continue...")
+                continue
+            
+            console.print("Custom presets:\n")
+            for i, preset in enumerate(custom_presets, 1):
+                console.print(f"  [{i}] {preset.name}")
+            
+            choices = [str(i) for i in range(1, len(custom_presets) + 1)] + ["cancel"]
+            delete_choice = Prompt.ask(
+                "Select preset to delete (or 'cancel')",
+                choices=choices,
+                default="cancel",
+            )
+            
+            if delete_choice == "cancel":
+                continue
+            
+            preset_to_delete = custom_presets[int(delete_choice) - 1]
+            confirm = Prompt.ask(
+                f"Delete '{preset_to_delete.name}'? (yes/no)",
+                choices=["yes", "no"],
+                default="no",
+            )
+            
+            if confirm == "yes":
+                from core.screener_storage import remove_screener_preset
+                if remove_screener_preset(preset_to_delete.name):
+                    show_success(f"Preset '{preset_to_delete.name}' deleted.")
+                else:
+                    show_error("Failed to delete preset.")
+            else:
+                console.print("Deletion cancelled.")
+            
+            console.input("\nPress Enter to continue...")
+        
+        elif choice == "6":
+            break
 
 
 if __name__ == "__main__":

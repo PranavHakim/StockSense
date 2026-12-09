@@ -1,4 +1,4 @@
-# StockSense v0.3.0
+# StockSense v0.6.0
 
 StockSense is a Python terminal application for researching Indian listed
 companies. It searches a local NSE/BSE company database, fetches market data
@@ -29,6 +29,14 @@ advice, investment recommendations, or buy/sell signals.
 - Startup splash screen with SS ASCII logo and system initialization
 - Rich terminal interface with IST header, market status, and ASCII banner
 - Runtime error logging
+- **Multi-Stock Screener with 7 built-in presets (Value & Quality, Oversold Rebound, Bullish Momentum, Large-Cap Compounders, Small-Cap Value, High ROE Leaders, Dividend Aristocrats)**
+- **Custom filter builder with Exchange, Sector, P/E range, ROE, Market Cap, RSI, Trend Regime filters**
+- **Saved custom presets with local JSON persistence**
+- **GUI Screener View with sortable results table, double-click to Research View, Add to Watchlist**
+- **Portfolio Management (holdings, transactions, price updates, risk analytics)**
+- **Price Alerts (above/below target with persistence)**
+- **Portfolio Risk Analytics (correlation matrix, sector exposure, holding risk, VaR)**
+- **AI Summaries for stock research and news (optional, NVIDIA NIM)**
 
 ## Installation
 
@@ -97,11 +105,26 @@ StockSense/
       market.py
       news.py
       stock.py
+      screener.py
+      technicals.py
+      analytics.py
+      ai_summary.py
+      news_intelligence.py
+      nvidia_client.py
+      rate_limiter.py
     core/
       config.py
       metadata.py
       search.py
       watchlist.py
+      portfolio.py
+      portfolio_storage.py
+      alerts.py
+      screener_storage.py
+      app_service.py
+      cache_manager.py
+      cache_config.py
+      settings.py
     data/
       cache.json
       companies.csv
@@ -114,6 +137,8 @@ StockSense/
     tests/
     ui/
       display.py
+      charts.py
+      logo.py
     utils/
       logs/
         stocksense.log
@@ -162,14 +187,27 @@ Runtime errors are written to:
 logs/stocksense.log
 ```
 
-## Roadmap
+## Requirements
 
-See:
+- Python 3.12+
+- Dependencies listed in `requirements.txt`:
+  - `rich` — terminal UI
+  - `yfinance` — market data
+  - `requests` — HTTP
+  - `python-dotenv` — environment config
+  - `pandas` — data processing
+  - `openpyxl` — Excel export
+  - `numpy` — numerical ops
+  - `PySide6` — desktop GUI (optional, for `python main.py --gui`)
+  - `pyinstaller` — building (optional)
 
-```text
-docs/roadmap.md
-```
+## License
 
-## Author
+MIT License. See `LICENSE` for details.
 
-Pranav Hakim
+## Disclaimer
+
+StockSense is an educational tool. It does not provide financial advice,
+investment recommendations, or buy/sell signals. All data is sourced from
+public APIs and may be delayed or inaccurate. Verify independently before
+making any financial decisions.

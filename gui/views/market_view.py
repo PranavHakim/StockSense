@@ -194,8 +194,8 @@ class MarketView(QWidget):
 
     def _format_mover_row(self, table: QTableWidget, row: int, mover) -> None:
         """Format market mover row."""
-        table.setItem(row, 0, QTableWidgetItem(mover.symbol))
-        table.setItem(row, 1, QTableWidgetItem(mover.name))
+        table.setItem(row, 0, QTableWidgetItem(getattr(mover, "ticker", getattr(mover, "symbol", ""))))
+        table.setItem(row, 1, QTableWidgetItem(getattr(mover, "company_name", getattr(mover, "name", getattr(mover, "ticker", "")))))
         table.setItem(row, 2, QTableWidgetItem(f"{mover.price:,.2f}"))
         change_pct = mover.change_percent
         pct_item = QTableWidgetItem(f"{change_pct:+.2f}%")
@@ -209,11 +209,11 @@ class MarketView(QWidget):
         """Format commodity row."""
         table.setItem(row, 0, QTableWidgetItem(commodity.name))
         table.setItem(row, 1, QTableWidgetItem(f"{commodity.price:,.2f}"))
-        change = commodity.change
         change_pct = commodity.change_percent
+        change = getattr(commodity, "change", commodity.price * (change_pct / 100.0))
         change_item = QTableWidgetItem(f"{change:+.2f}")
         pct_item = QTableWidgetItem(f"{change_pct:+.2f}%")
-        if change >= 0:
+        if change_pct >= 0:
             change_item.setForeground(Qt.GlobalColor.green)
             pct_item.setForeground(Qt.GlobalColor.green)
         else:
@@ -224,13 +224,14 @@ class MarketView(QWidget):
 
     def _format_currency_row(self, table: QTableWidget, row: int, currency) -> None:
         """Format currency row."""
+        rate_val = getattr(currency, "value", getattr(currency, "rate", 0.0))
         table.setItem(row, 0, QTableWidgetItem(currency.pair))
-        table.setItem(row, 1, QTableWidgetItem(f"{currency.rate:.4f}"))
-        change = currency.change
+        table.setItem(row, 1, QTableWidgetItem(f"{rate_val:.4f}"))
         change_pct = currency.change_percent
+        change = getattr(currency, "change", rate_val * (change_pct / 100.0))
         change_item = QTableWidgetItem(f"{change:+.4f}")
         pct_item = QTableWidgetItem(f"{change_pct:+.2f}%")
-        if change >= 0:
+        if change_pct >= 0:
             change_item.setForeground(Qt.GlobalColor.green)
             pct_item.setForeground(Qt.GlobalColor.green)
         else:
