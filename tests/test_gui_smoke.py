@@ -199,13 +199,13 @@ class TestStockSenseWindow:
         """Test window has all 4 views in stacked widget."""
         window = StockSenseWindow(mock_service, mock_settings)
         # Content stack should have 4 views
-        assert window.content_stack.count() == 4
+        assert window.content_stack.count() == 5
 
     def test_sidebar_has_four_items(self, qapp, mock_service, mock_settings):
         """Test sidebar has 4 navigation items (plus header)."""
         window = StockSenseWindow(mock_service, mock_settings)
         # 1 header + 4 nav items = 5 items
-        assert window.sidebar.count() == 5
+        assert window.sidebar.count() == 6
 
     def test_view_switching(self, qapp, mock_service, mock_settings):
         """Test switching between all 4 views via sidebar."""
