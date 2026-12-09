@@ -60,6 +60,7 @@ from ui.display import (
     show_portfolio_exported,
     show_enhanced_news,
     show_news_summary_stats,
+    display_technical_analysis,
 )
 from export import export_result_to_excel
 from api.market import MarketIndex, fetch_commodities, fetch_currency_rates, fetch_global_indices, fetch_market_movers, fetch_market_overview
@@ -515,19 +516,20 @@ def company_menu(stock: StockInfo, state: SessionState) -> None:
             "[9] Dividend History",
             "[10] Historical Chart",
             "[11] Latest News",
+            "[12] Technical Analysis",
         ]
         
         if _AI_AVAILABLE:
-            menu_lines.append("[12] AI Research Summary")
-            menu_lines.append("[13] AI News Summary")
+            menu_lines.append("[13] AI Research Summary")
+            menu_lines.append("[14] AI News Summary")
+            export_num = 15
+            watchlist_num = 16
+            back_num = 17
+        else:
+            menu_lines.append("[13] Enhanced News")
             export_num = 14
             watchlist_num = 15
             back_num = 16
-        else:
-            menu_lines.append("[12] Enhanced News")
-            export_num = 13
-            watchlist_num = 14
-            back_num = 15
             
         menu_lines.append(f"[{export_num}] Export Report")
         menu_lines.append(f"[{watchlist_num}] {toggle_label}")
@@ -536,11 +538,11 @@ def company_menu(stock: StockInfo, state: SessionState) -> None:
         console.print("\n".join(menu_lines))
 
         # Build valid choices
-        base_choices = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]
+        base_choices = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
         if _AI_AVAILABLE:
-            choices = base_choices + ["12", "13", str(export_num), str(watchlist_num), str(back_num)]
+            choices = base_choices + ["13", "14", str(export_num), str(watchlist_num), str(back_num)]
         else:
-            choices = base_choices + ["12", str(export_num), str(watchlist_num), str(back_num)]
+            choices = base_choices + ["13", str(export_num), str(watchlist_num), str(back_num)]
 
         choice = Prompt.ask(
             "Select option",
@@ -595,15 +597,19 @@ def company_menu(stock: StockInfo, state: SessionState) -> None:
             handle_company_news(stock, state)
             console.input("\nPress Enter to return...")
 
-        elif choice == "12" and not _AI_AVAILABLE:
+        elif choice == "12":
+            handle_technical_analysis(stock, state)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "13" and not _AI_AVAILABLE:
             handle_enhanced_news(stock, state)
             console.input("\nPress Enter to return...")
 
-        elif choice == "12" and _AI_AVAILABLE:
+        elif choice == "13" and _AI_AVAILABLE:
             handle_ai_research_summary(stock, state)
             console.input("\nPress Enter to return...")
 
-        elif choice == "13" and _AI_AVAILABLE:
+        elif choice == "14" and _AI_AVAILABLE:
             handle_ai_news_summary(stock, state)
             console.input("\nPress Enter to return...")
 
@@ -1047,6 +1053,34 @@ def handle_company_news(stock: StockInfo, state: SessionState) -> None:
 
     show_news(state.previous_news)
     open_selected_article(state.previous_news)
+
+
+def handle_technical_analysis(stock: StockInfo, state: SessionState) -> None:
+    """Fetch and display technical analysis for the stock."""
+    console.clear()
+    try:
+        with console.status(
+            build_loading_message("Performing technical analysis..."),
+            spinner="dots",
+        ):
+            # Use the service to get technical analysis
+            from core.app_service import StockSenseService
+            from core.settings import get_settings
+            settings = get_settings()
+            service = StockSenseService(settings=settings)
+            report = service.get_technical_analysis(stock.ticker, period="1y", include_multi_timeframe=True)
+    except StockDataError as exc:
+        show_error(str(exc))
+        return
+    except RequestException:
+        show_error("No internet connection.")
+        return
+    except Exception as exc:
+        logging.exception("Technical analysis failed.")
+        show_error(f"Could not perform technical analysis: {exc}")
+        return
+
+    display_technical_analysis(report)
 
 
 def handle_ai_research_summary(stock: StockInfo, state: SessionState) -> None:

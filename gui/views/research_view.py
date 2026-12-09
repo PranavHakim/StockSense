@@ -23,10 +23,19 @@ from PySide6.QtWidgets import (
     QFrame,
     QScrollArea,
     QSizePolicy,
+    QCheckBox,
 )
 
 from core.app_service import StockSenseService
 from gui.workers import ServiceWorker
+from api.technicals import (
+    TechnicalAnalysisReport,
+    TimeframeSummary,
+    TrendRegime,
+    MomentumState,
+    IndicatorReading,
+    SupportResistanceLevel,
+)
 
 try:
     import pyqtgraph as pg
@@ -47,6 +56,8 @@ class ResearchView(QWidget):
         self.thread_pool = thread_pool
         self._current_stock = None
         self._search_results = []
+        self._historical_prices = None
+        self._tech_report = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -214,6 +225,37 @@ class ResearchView(QWidget):
         prices_layout.setContentsMargins(0, 0, 0, 0)
         prices_layout.setSpacing(8)
 
+        # Chart controls
+        if PYQTGRAPH_AVAILABLE:
+            chart_controls = QWidget()
+            chart_controls_layout = QHBoxLayout(chart_controls)
+            chart_controls_layout.setContentsMargins(0, 0, 0, 8)
+            chart_controls_layout.setSpacing(12)
+            chart_controls_layout.addWidget(QLabel("Chart Overlays:"))
+            
+            self.show_sma20 = QCheckBox("SMA 20")
+            self.show_sma20.setChecked(True)
+            self.show_sma20.toggled.connect(self._update_price_chart)
+            chart_controls_layout.addWidget(self.show_sma20)
+            
+            self.show_sma50 = QCheckBox("SMA 50")
+            self.show_sma50.setChecked(True)
+            self.show_sma50.toggled.connect(self._update_price_chart)
+            chart_controls_layout.addWidget(self.show_sma50)
+            
+            self.show_bollinger = QCheckBox("Bollinger Bands")
+            self.show_bollinger.setChecked(False)
+            self.show_bollinger.toggled.connect(self._update_price_chart)
+            chart_controls_layout.addWidget(self.show_bollinger)
+            
+            self.show_sr_lines = QCheckBox("S/R Lines")
+            self.show_sr_lines.setChecked(False)
+            self.show_sr_lines.toggled.connect(self._update_price_chart)
+            chart_controls_layout.addWidget(self.show_sr_lines)
+            
+            chart_controls_layout.addStretch()
+            prices_layout.addWidget(chart_controls)
+
         # Chart (pyqtgraph) if available
         self.price_chart = None
         if PYQTGRAPH_AVAILABLE:
@@ -261,8 +303,81 @@ class ResearchView(QWidget):
         )
         self.tabs.addTab(self.dividends_table, "Dividends")
 
+        # Technicals tab
+        technicals_widget = self._create_technicals_tab()
+        self.tabs.addTab(technicals_widget, "Technicals")
+
         layout.addWidget(self.tabs)
         return panel
+
+    def _create_technicals_tab(self) -> QWidget:
+        """Create the Technicals tab with trend, momentum, indicators, and S/R levels."""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(12)
+
+        # Scroll area for all content
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(16)
+
+        # --- Trend & Momentum Badges ---
+        badges_group = QGroupBox("Trend & Momentum")
+        badges_layout = QHBoxLayout(badges_group)
+        badges_layout.setSpacing(16)
+
+        self.trend_badge = QLabel("Trend: —")
+        self.trend_badge.setStyleSheet("font-size: 14px; font-weight: 700; padding: 8px 16px; border-radius: 6px; background: #1E293B; color: #94A3B8;")
+        badges_layout.addWidget(self.trend_badge)
+
+        self.momentum_badge = QLabel("Momentum: —")
+        self.momentum_badge.setStyleSheet("font-size: 14px; font-weight: 700; padding: 8px 16px; border-radius: 6px; background: #1E293B; color: #94A3B8;")
+        badges_layout.addWidget(self.momentum_badge)
+
+        badges_layout.addStretch()
+        content_layout.addWidget(badges_group)
+
+        # --- Multi-Timeframe Alignment Cards ---
+        self.mtf_group = QGroupBox("Multi-Timeframe Alignment")
+        self.mtf_layout = QHBoxLayout(self.mtf_group)
+        self.mtf_layout.setSpacing(12)
+        content_layout.addWidget(self.mtf_group)
+
+        # --- Key Indicators Table ---
+        indicators_group = QGroupBox("Key Indicators")
+        indicators_layout = QVBoxLayout(indicators_group)
+        self.indicators_table = self._create_table([
+            "Indicator", "Value", "Explanation"
+        ])
+        self.indicators_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.indicators_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.indicators_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        indicators_layout.addWidget(self.indicators_table)
+        content_layout.addWidget(indicators_group)
+
+        # --- Support & Resistance Levels ---
+        sr_group = QGroupBox("Support & Resistance Levels")
+        sr_layout = QVBoxLayout(sr_group)
+        self.sr_table = self._create_table([
+            "Type", "Price", "Strength", "Explanation"
+        ])
+        self.sr_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.sr_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.sr_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.sr_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        sr_layout.addWidget(self.sr_table)
+        content_layout.addWidget(sr_group)
+
+        content_layout.addStretch()
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
+        return widget
 
     def _create_table(self, headers: list[str]) -> QTableWidget:
         """Create a configured table widget."""
@@ -344,6 +459,12 @@ class ResearchView(QWidget):
         deep_worker.signals.error.connect(self._on_deep_dive_error)
         self.thread_pool.start(deep_worker)
 
+        # Load technical analysis in background
+        tech_worker = ServiceWorker(self.service.get_technical_analysis, company.ticker, period="1y", include_multi_timeframe=True)
+        tech_worker.signals.finished.connect(self._on_technical_analysis_loaded)
+        tech_worker.signals.error.connect(self._on_technical_analysis_error)
+        self.thread_pool.start(tech_worker)
+
     def _on_overview_loaded(self, stock) -> None:
         """Handle loaded stock overview."""
         self._current_stock = stock
@@ -413,6 +534,7 @@ class ResearchView(QWidget):
         self.watchlist_btn.style().polish(self.watchlist_btn)
 
         # Populate historical prices
+        self._historical_prices = deep_dive.historical_prices  # Store for chart updates
         self.prices_table.setRowCount(0)
         for price in deep_dive.historical_prices[:100]:  # Limit to 100 rows
             row = self.prices_table.rowCount()
@@ -426,21 +548,7 @@ class ResearchView(QWidget):
 
         # Populate price chart (pyqtgraph)
         if self.price_chart and deep_dive.historical_prices:
-            self.price_chart.clear()
-            # Extract dates and close prices
-            dates = []
-            closes = []
-            for i, price in enumerate(deep_dive.historical_prices):
-                if price.close is not None:
-                    dates.append(i)  # Use index for x-axis
-                    closes.append(price.close)
-            if closes:
-                # Plot with cyan line
-                pen = pg.mkPen('#00E5FF', width=2)
-                self.price_chart.plot(dates, closes, pen=pen, name='Close Price')
-                # Add scatter points for latest
-                self.price_chart.plot([dates[-1]], [closes[-1]], pen=None,
-                    symbol='o', symbolSize=8, symbolBrush='#00E5FF', symbolPen='#00E5FF')
+            self._update_price_chart()
 
         # Populate quarterly results
         self.quarterly_table.setRowCount(0)
@@ -488,6 +596,205 @@ class ResearchView(QWidget):
         # Don't show error dialog for deep dive, just log
         print(f"Deep dive error: {error}")
 
+    def _on_technical_analysis_loaded(self, report: TechnicalAnalysisReport) -> None:
+        """Handle loaded technical analysis report."""
+        # Store report for S/R lines on chart
+        self._tech_report = report
+        
+        # --- Trend & Momentum Badges ---
+        trend = report.trend_regime
+        momentum = report.momentum_state
+
+        trend_colors = {
+            TrendRegime.UPTREND: "#00BFAE",
+            TrendRegime.DOWNTREND: "#EF4444",
+            TrendRegime.SIDEWAYS: "#FF8A00",
+            TrendRegime.UNKNOWN: "#94A3B8",
+        }
+        momentum_colors = {
+            MomentumState.BULLISH: "#00BFAE",
+            MomentumState.BEARISH: "#EF4444",
+            MomentumState.NEUTRAL: "#FF8A00",
+            MomentumState.UNKNOWN: "#94A3B8",
+        }
+        trend_color = trend_colors.get(trend, "#94A3B8")
+        momentum_color = momentum_colors.get(momentum, "#94A3B8")
+
+        self.trend_badge.setText(f"Trend: {trend.value}")
+        self.trend_badge.setStyleSheet(f"font-size: 14px; font-weight: 700; padding: 8px 16px; border-radius: 6px; background: #1E293B; color: {trend_color};")
+        self.momentum_badge.setText(f"Momentum: {momentum.value}")
+        self.momentum_badge.setStyleSheet(f"font-size: 14px; font-weight: 700; padding: 8px 16px; border-radius: 6px; background: #1E293B; color: {momentum_color};")
+
+        # --- Multi-Timeframe Alignment Cards ---
+        # Clear existing MTF cards
+        while self.mtf_layout.count():
+            item = self.mtf_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        for tf in report.timeframes:
+            card = QFrame()
+            card.setFrameShape(QFrame.Shape.StyledPanel)
+            card.setStyleSheet("background: #131C2E; border-radius: 8px; border: 1px solid #1E293B;")
+            card_layout = QVBoxLayout(card)
+            card_layout.setSpacing(6)
+            card_layout.setContentsMargins(12, 10, 12, 10)
+
+            tf_label = QLabel(tf.timeframe)
+            tf_label.setStyleSheet("font-size: 12px; font-weight: 700; color: #94A3B8;")
+            tf_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            card_layout.addWidget(tf_label)
+
+            trend_tf = QLabel(f"Trend: {tf.trend.value}")
+            trend_tf.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {trend_colors.get(tf.trend, '#94A3B8')};")
+            trend_tf.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            card_layout.addWidget(trend_tf)
+
+            momentum_tf = QLabel(f"Momentum: {tf.momentum.value}")
+            momentum_tf.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {momentum_colors.get(tf.momentum, '#94A3B8')};")
+            momentum_tf.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            card_layout.addWidget(momentum_tf)
+
+            if tf.indicators:
+                key_indicators = []
+                for ind in tf.indicators:
+                    if ind.name in ["SMA 20", "SMA 50", "RSI-14", "MACD"]:
+                        key_indicators.append(f"{ind.name}: {ind.value:.2f}" if isinstance(ind.value, float) else f"{ind.name}: {ind.value}")
+                if key_indicators:
+                    ind_label = QLabel(" | ".join(key_indicators))
+                    ind_label.setStyleSheet("font-size: 11px; color: #94A3B8;")
+                    ind_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    ind_label.setWordWrap(True)
+                    card_layout.addWidget(ind_label)
+
+            self.mtf_layout.addWidget(card)
+
+        self.mtf_layout.addStretch()
+
+        # --- Key Indicators Table ---
+        self.indicators_table.setRowCount(0)
+        for ind in report.indicators:
+            row = self.indicators_table.rowCount()
+            self.indicators_table.insertRow(row)
+            self.indicators_table.setItem(row, 0, QTableWidgetItem(ind.name))
+            value_text = f"{ind.value:.2f}" if isinstance(ind.value, float) else str(ind.value)
+            self.indicators_table.setItem(row, 1, QTableWidgetItem(value_text))
+            self.indicators_table.setItem(row, 2, QTableWidgetItem(ind.explanation))
+
+        # --- Support & Resistance Levels ---
+        self.sr_table.setRowCount(0)
+        for level in report.support_resistance:
+            row = self.sr_table.rowCount()
+            self.sr_table.insertRow(row)
+            level_type = "Support" if level.type == "support" else "Resistance"
+            type_color = "#00BFAE" if level.type == "support" else "#EF4444"
+            type_item = QTableWidgetItem(level_type)
+            type_item.setForeground(type_color)
+            self.sr_table.setItem(row, 0, type_item)
+            self.sr_table.setItem(row, 1, QTableWidgetItem(f"{level.price:,.2f}"))
+            self.sr_table.setItem(row, 2, QTableWidgetItem(f"{level.strength:.0f}%"))
+            self.sr_table.setItem(row, 3, QTableWidgetItem(level.explanation))
+
+        # Update chart with S/R lines if enabled
+        if self.show_sr_lines.isChecked() and self.price_chart and PYQTGRAPH_AVAILABLE:
+            self._update_price_chart()
+
+    def _on_technical_analysis_error(self, error: str) -> None:
+        """Handle technical analysis error."""
+        print(f"Technical analysis error: {error}")
+
+    def _update_price_chart(self) -> None:
+        """Update price chart with selected overlays."""
+        if not self.price_chart or not PYQTGRAPH_AVAILABLE or not self._historical_prices:
+            return
+        
+        self.price_chart.clear()
+        
+        # Extract dates and close prices
+        dates = []
+        closes = []
+        for i, price in enumerate(self._historical_prices):
+            if price.close is not None:
+                dates.append(i)
+                closes.append(price.close)
+        
+        if not closes:
+            return
+            
+        # Plot close price
+        pen = pg.mkPen('#00E5FF', width=2)
+        self.price_chart.plot(dates, closes, pen=pen, name='Close Price')
+        
+        # Add scatter point for latest
+        self.price_chart.plot([dates[-1]], [closes[-1]], pen=None,
+            symbol='o', symbolSize=8, symbolBrush='#00E5FF', symbolPen='#00E5FF')
+        
+        # SMA 20
+        if self.show_sma20.isChecked():
+            sma20 = []
+            for i in range(len(closes)):
+                if i >= 19:
+                    sma20.append(sum(closes[i-19:i+1]) / 20)
+                else:
+                    sma20.append(None)
+            valid_indices = [i for i, v in enumerate(sma20) if v is not None]
+            valid_values = [v for v in sma20 if v is not None]
+            if valid_values:
+                pen = pg.mkPen('#FF8A00', width=1, style=pg.QtCore.Qt.PenStyle.DashLine)
+                self.price_chart.plot(valid_indices, valid_values, pen=pen, name='SMA 20')
+        
+        # SMA 50
+        if self.show_sma50.isChecked():
+            sma50 = []
+            for i in range(len(closes)):
+                if i >= 49:
+                    sma50.append(sum(closes[i-49:i+1]) / 50)
+                else:
+                    sma50.append(None)
+            valid_indices = [i for i, v in enumerate(sma50) if v is not None]
+            valid_values = [v for v in sma50 if v is not None]
+            if valid_values:
+                pen = pg.mkPen('#FFD700', width=1, style=pg.QtCore.Qt.PenStyle.DashLine)
+                self.price_chart.plot(valid_indices, valid_values, pen=pen, name='SMA 50')
+        
+        # Bollinger Bands
+        if self.show_bollinger.isChecked():
+            period = 20
+            upper = []
+            lower = []
+            middle = []
+            for i in range(len(closes)):
+                if i >= period - 1:
+                    window = closes[i-period+1:i+1]
+                    mean = sum(window) / period
+                    std = (sum((x - mean) ** 2 for x in window) / period) ** 0.5
+                    middle.append(mean)
+                    upper.append(mean + 2 * std)
+                    lower.append(mean - 2 * std)
+                else:
+                    middle.append(None)
+                    upper.append(None)
+                    lower.append(None)
+            valid_indices = [i for i, v in enumerate(middle) if v is not None]
+            valid_upper = [v for v in upper if v is not None]
+            valid_lower = [v for v in lower if v is not None]
+            valid_middle = [v for v in middle if v is not None]
+            if valid_middle:
+                pen = pg.mkPen('#94A3B8', width=1, style=pg.QtCore.Qt.PenStyle.DotLine)
+                self.price_chart.plot(valid_indices, valid_upper, pen=pen, name='BB Upper')
+                self.price_chart.plot(valid_indices, valid_lower, pen=pen, name='BB Lower')
+                self.price_chart.plot(valid_indices, valid_middle, pen=pen, name='BB Middle')
+                # Fill between upper and lower
+                # (pyqtgraph doesn't have built-in fill between, skip for now)
+        
+        # S/R Lines
+        if self.show_sr_lines.isChecked() and hasattr(self, '_tech_report') and self._tech_report:
+            for level in self._tech_report.support_resistance:
+                line = pg.InfiniteLine(pos=level.price, angle=0,
+                    pen=pg.mkPen('#00BFAE' if level.type == 'support' else '#EF4444', 
+                                  width=1, style=pg.QtCore.Qt.PenStyle.DashLine))
+                self.price_chart.addItem(line)
+                
     def _toggle_watchlist(self) -> None:
         """Toggle current stock in watchlist."""
         if not self._current_stock:

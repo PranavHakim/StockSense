@@ -47,6 +47,7 @@ from api.nvidia_client import create_nvidia_client_from_settings
 from api.rate_limiter import TokenBucketRateLimiter
 from api.stock import (
     HistoricalPrice,
+    HistoricalPrices,
     QuarterlyResult,
     ShareholdingPattern,
     StockInfo,
@@ -55,6 +56,12 @@ from api.stock import (
     fetch_quarterly_results,
     fetch_shareholding_pattern,
     fetch_stock_info,
+)
+from api.technicals import (
+    TimeframeSummary,
+    TechnicalAnalysisReport,
+    analyze_technicals,
+    analyze_multi_timeframe,
 )
 from core.cache_manager import UnifiedCache, get_cache, invalidate_cache
 from core.portfolio import (
@@ -203,6 +210,81 @@ class StockSenseService:
             fundamental_analysis=fundamental_analysis,
             peer_comparison=peer_comparison,
         )
+
+    def get_technical_analysis(
+        self,
+        ticker: str,
+        exchange: str = "NSE",
+        period: str = "1y",
+        include_multi_timeframe: bool = True,
+    ) -> TechnicalAnalysisReport:
+        """Fetch technical analysis for a stock.
+
+        Args:
+            ticker: Stock ticker symbol.
+            exchange: Exchange (NSE/BSE).
+            period: Primary timeframe period ("1mo", "3mo", "6mo", "1y", "2y", "5y").
+            include_multi_timeframe: Whether to include multi-timeframe analysis.
+
+        Returns:
+            TechnicalAnalysisReport with indicators, trend, momentum, and levels.
+        """
+        # Check cache first
+        cache_key = f"technicals:{ticker}:{period}"
+        if self._settings.cache_enabled:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                # Reconstruct from dict
+                return TechnicalAnalysisReport.from_dict(cached)
+
+        # Fetch historical prices for primary timeframe
+        primary_history = fetch_historical_prices(ticker, period=period)
+        primary = analyze_technicals(primary_history, period.upper())
+
+        multi_timeframe = None
+        if include_multi_timeframe:
+            # Define timeframes to analyze
+            timeframe_periods = {
+                "Short-Term (1M)": "1mo",
+                "Medium-Term (6M)": "6mo",
+                "Long-Term (1Y)": "1y",
+                "Long-Term (2Y)": "2y",
+            }
+            histories = {}
+            for label, tf_period in timeframe_periods.items():
+                if tf_period == period:
+                    histories[label] = primary_history
+                else:
+                    histories[label] = fetch_historical_prices(ticker, period=tf_period)
+            multi_timeframe = analyze_multi_timeframe(histories)
+
+        # Build overall explanation
+        explanation_parts = []
+        if primary.trend_regime:
+            explanation_parts.append(f"Primary ({period.upper()}): {primary.trend_regime.value}")
+        if primary.momentum_state:
+            explanation_parts.append(f"Momentum: {primary.momentum_state.value}")
+        if multi_timeframe:
+            trends = []
+            for label, summary in multi_timeframe.items():
+                if summary.trend_regime:
+                    trends.append(f"{label}: {summary.trend_regime.value}")
+            if trends:
+                explanation_parts.append("Multi-timeframe trends: " + "; ".join(trends))
+
+        report = TechnicalAnalysisReport(
+            ticker=ticker,
+            timeframe_label=period.upper(),
+            primary=primary,
+            multi_timeframe=multi_timeframe,
+            overall_explanation=" | ".join(explanation_parts),
+        )
+
+        # Cache the result
+        if self._settings.cache_enabled:
+            self._cache.set(cache_key, report.to_dict())
+
+        return report
 
     # ============================================================
     # Market Data

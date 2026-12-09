@@ -29,6 +29,14 @@ from api.stock import (
     ShareholdingPattern,
     StockInfo,
 )
+from api.technicals import (
+    TechnicalAnalysisReport,
+    TimeframeSummary,
+    TrendRegime,
+    MomentumState,
+    IndicatorReading,
+    SupportResistanceLevel,
+)
 from utils.utils import (
     format_currency,
     format_large_number,
@@ -1792,5 +1800,165 @@ def show_news_summary_stats(stats: dict) -> None:
         table.add_row("Top Sources", source_str)
 
     console.print(_responsive_panel(table, border_style="bright_magenta", padding=(1, 2)))
+    console.print("\n[bright_black]Press Enter to continue...[/bright_black]")
+    console.input()
+
+
+def _format_indicator_value(ind: IndicatorReading, currency: str = "INR") -> str:
+    """Format an indicator value for display."""
+    if ind.value is None:
+        return "[dim]N/A[/dim]"
+    if ind.unit == "₹" or ind.unit == "INR":
+        return format_currency(ind.value, currency)
+    if ind.unit == "%":
+        return f"{ind.value:.2f}%"
+    if ind.unit == "ratio":
+        return f"{ind.value:.4f}"
+    return f"{ind.value:.2f}"
+
+
+def _get_trend_style(trend: TrendRegime | None) -> str:
+    """Get Rich style for trend regime."""
+    if trend is None:
+        return "bright_black"
+    if trend == TrendRegime.UPTREND:
+        return "bold green"
+    if trend == TrendRegime.DOWNTREND:
+        return "bold red"
+    return "bold yellow"
+
+
+def _get_momentum_style(momentum: MomentumState | None) -> str:
+    """Get Rich style for momentum state."""
+    if momentum is None:
+        return "bright_black"
+    if momentum == MomentumState.STRENGTHENING:
+        return "bold green"
+    if momentum == MomentumState.WEAKENING:
+        return "bold red"
+    return "bold yellow"
+
+
+def _render_timeframe_summary(summary: TimeframeSummary, currency: str = "INR") -> Panel:
+    """Render a single timeframe summary as a panel."""
+    trend_style = _get_trend_style(summary.trend_regime)
+    momentum_style = _get_momentum_style(summary.momentum_state)
+    
+    trend_text = summary.trend_regime.value if summary.trend_regime else "N/A"
+    momentum_text = summary.momentum_state.value if summary.momentum_state else "N/A"
+    price_text = format_currency(summary.current_price, currency) if summary.current_price else "N/A"
+    
+    # Build indicator table
+    ind_table = Table(show_header=True, box=None, padding=(0, 1))
+    ind_table.add_column("Indicator", style="bold bright_cyan", no_wrap=True)
+    ind_table.add_column("Value", style="bright_white", justify="right")
+    ind_table.add_column("Explanation", style="bright_white")
+    
+    # Key indicators in order
+    key_indicators = [
+        "SMA 20", "SMA 50", "SMA 200",
+        "EMA 12", "EMA 26",
+        "RSI 14",
+        "MACD",
+        "Bollinger Bands",
+        "ATR 14",
+    ]
+    
+    for name in key_indicators:
+        ind = next((i for i in summary.indicators if i.name == name), None)
+        if ind:
+            val = _format_indicator_value(ind, currency)
+            # Truncate explanation for table
+            expl = ind.explanation[:80] + "..." if len(ind.explanation) > 80 else ind.explanation
+            ind_table.add_row(name, val, expl)
+    
+    # Support/Resistance
+    sr_table = Table(show_header=True, box=None, padding=(0, 1))
+    sr_table.add_column("Type", style="bold bright_cyan", no_wrap=True)
+    sr_table.add_column("Price", style="bright_white", justify="right")
+    sr_table.add_column("Strength", style="bright_white", justify="right")
+    sr_table.add_column("Explanation", style="bright_white")
+    
+    for level in summary.support_levels[:3]:
+        sr_table.add_row(
+            "[green]Support[/green]",
+            format_currency(level.price, currency),
+            f"{level.strength:.0%}",
+            level.explanation[:60] + "..." if len(level.explanation) > 60 else level.explanation
+        )
+    for level in summary.resistance_levels[:3]:
+        sr_table.add_row(
+            "[red]Resistance[/red]",
+            format_currency(level.price, currency),
+            f"{level.strength:.0%}",
+            level.explanation[:60] + "..." if len(level.explanation) > 60 else level.explanation
+        )
+    
+    content = Table.grid(padding=(0, 1))
+    content.add_column()
+    
+    # Header row
+    header = Table.grid(padding=(0, 2))
+    header.add_column(style="bold bright_cyan", justify="right")
+    header.add_column()
+    header.add_row("Trend", f"[{trend_style}]{trend_text}[/{trend_style}]")
+    header.add_row("Momentum", f"[{momentum_style}]{momentum_text}[/{momentum_style}]")
+    header.add_row("Price", f"[bold bright_white]{price_text}[/bold bright_white]")
+    
+    content.add_row(header)
+    content.add_row(Text(""))
+    content.add_row(Text("Key Indicators", style="bold bright_magenta"))
+    content.add_row(ind_table)
+    content.add_row(Text(""))
+    content.add_row(Text("Support & Resistance", style="bold bright_magenta"))
+    content.add_row(sr_table)
+    
+    if summary.explanation:
+        content.add_row(Text(""))
+        content.add_row(Text(summary.explanation, style="bright_black"))
+    
+    return _responsive_panel(
+        content,
+        title=f"{summary.timeframe_label}",
+        border_style="bright_blue",
+        padding=(1, 2),
+    )
+
+
+def display_technical_analysis(report: TechnicalAnalysisReport) -> None:
+    """Display complete technical analysis report using Rich panels and tables.
+    
+    Shows:
+    - Trend Regime, Momentum State, and Multi-Timeframe Summary
+    - Key Indicators table with educational explanations
+    - Support & Resistance pivot levels
+    """
+    currency = "INR"  # Default, could be extracted from report if needed
+    
+    console.clear()
+    
+    # Overall header
+    console.rule(f"[bold cyan]Technical Analysis: {report.ticker}", style="bright_cyan")
+    console.print(f"[bright_black]Primary Timeframe: {report.timeframe_label}[/bright_black]")
+    
+    if report.overall_explanation:
+        console.print(f"[bright_black]{report.overall_explanation}[/bright_black]")
+    
+    console.print()
+    
+    # Primary timeframe
+    console.print(_render_timeframe_summary(report.primary, currency))
+    
+    # Multi-timeframe summaries
+    if report.multi_timeframe:
+        console.print()
+        console.print(Text("Multi-Timeframe Alignment", style="bold bright_magenta"))
+        console.print()
+        
+        # Create a grid of timeframe cards
+        for label, summary in report.multi_timeframe.items():
+            console.print(_render_timeframe_summary(summary, currency))
+            console.print()
+    
     console.print("\n[bright_black]Press Enter to continue...[/bright_black]")
     console.input()
