@@ -9,6 +9,8 @@ import logging
 import yfinance as yf
 
 from utils.utils import normalize_indian_ticker, to_float
+from core.cache import get_cached, set_cached
+from core.cache_config import CACHE_ENABLED, CACHE_TTL_STOCK_SECONDS
 
 
 # Maximum number of quarters to display/render in the quarterly results table.
@@ -125,6 +127,10 @@ class ShareholdingPattern:
     float_shares: int | None = None
     shares_outstanding: int | None = None
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
+
 
 @dataclass(slots=True)
 class QuarterlyResult:
@@ -144,6 +150,10 @@ class QuarterlyResult:
     diluted_eps: float | None = None
     basic_eps: float | None = None
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
+
 
 @dataclass(slots=True)
 class QuarterlyResults:
@@ -158,6 +168,26 @@ class QuarterlyResults:
     currency: str = "INR"
     quarters: list[QuarterlyResult] = field(default_factory=list)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> QuarterlyResults:
+        """Reconstruct QuarterlyResults from a dictionary.
+
+        Ensures ``quarters`` is a list of ``QuarterlyResult`` instances.
+        """
+        quarters_data = data.get("quarters") or []
+        quarters = [
+            q if isinstance(q, QuarterlyResult) else QuarterlyResult(**q)
+            for q in quarters_data
+        ]
+        return cls(
+            currency=data.get("currency", "INR"),
+            quarters=quarters,
+        )
+
 
 @dataclass(slots=True)
 class DividendPayment:
@@ -170,6 +200,10 @@ class DividendPayment:
 
     date: str
     amount: float
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
 
 
 @dataclass(slots=True)
@@ -185,6 +219,10 @@ class DividendHistory:
     currency: str = "INR"
     payments: list[DividendPayment] = field(default_factory=list)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
+
 
 @dataclass(slots=True)
 class HistoricalPrice:
@@ -197,6 +235,10 @@ class HistoricalPrice:
 
     date: str
     close: float
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
 
 
 @dataclass(slots=True)
@@ -214,6 +256,10 @@ class HistoricalPrices:
     period: str = HISTORY_DEFAULT_PERIOD
     prices: list[HistoricalPrice] = field(default_factory=list)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
+
 
 def fetch_stock_info(query: str) -> StockInfo:
     """Fetch stock details from Yahoo Finance."""
@@ -222,6 +268,14 @@ def fetch_stock_info(query: str) -> StockInfo:
 
     if not ticker_symbol:
         raise StockDataError("Please enter a stock name or ticker.")
+
+    cache_key = f"stock:info:{ticker_symbol}"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_STOCK_SECONDS)
+        if cached is not None:
+            return StockInfo(**cached)
 
     try:
         ticker = yf.Ticker(ticker_symbol)
@@ -263,7 +317,7 @@ def fetch_stock_info(query: str) -> StockInfo:
         _latest_history_value(history, "Volume"),
     )
 
-    return StockInfo(
+    result = StockInfo(
         company_name=str(
             info.get("longName")
             or info.get("shortName")
@@ -397,6 +451,12 @@ def fetch_stock_info(query: str) -> StockInfo:
         ),
     )
 
+    # Cache the result
+    if CACHE_ENABLED:
+        set_cached(cache_key, result.to_dict())
+
+    return result
+
 
 def _first_number(*values: Any) -> float | None:
     """Return the first value that can be converted to a float."""
@@ -487,6 +547,14 @@ def fetch_shareholding_pattern(query: str) -> ShareholdingPattern:
     if not ticker_symbol:
         raise StockDataError("Please enter a stock name or ticker.")
 
+    cache_key = f"stock:shareholding:{ticker_symbol}"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_STOCK_SECONDS)
+        if cached is not None:
+            return ShareholdingPattern(**cached)
+
     pattern = ShareholdingPattern()
 
     try:
@@ -511,6 +579,10 @@ def fetch_shareholding_pattern(query: str) -> ShareholdingPattern:
     shares_outstanding = to_float(info.get("sharesOutstanding"))
     if shares_outstanding is not None:
         pattern.shares_outstanding = int(shares_outstanding)
+
+    # Cache the result
+    if CACHE_ENABLED:
+        set_cached(cache_key, pattern.to_dict())
 
     return pattern
 
@@ -545,6 +617,14 @@ def fetch_quarterly_results(query: str) -> QuarterlyResults:
     ticker_symbol = normalize_indian_ticker(query)
     if not ticker_symbol:
         raise StockDataError("Please enter a stock name or ticker.")
+
+    cache_key = f"stock:quarterly:{ticker_symbol}"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_STOCK_SECONDS)
+        if cached is not None:
+            return QuarterlyResults.from_dict(cached)
 
     results = QuarterlyResults()
 
@@ -593,6 +673,10 @@ def fetch_quarterly_results(query: str) -> QuarterlyResults:
 
         results.quarters.append(quarter)
 
+    # Cache the result (only if non-empty to prevent cache poisoning)
+    if CACHE_ENABLED and results.quarters:
+        set_cached(cache_key, results.to_dict())
+
     return results
 
 
@@ -615,6 +699,14 @@ def fetch_dividend_history(query: str) -> DividendHistory:
     ticker_symbol = normalize_indian_ticker(query)
     if not ticker_symbol:
         raise StockDataError("Please enter a stock name or ticker.")
+
+    cache_key = f"stock:dividends:{ticker_symbol}"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_STOCK_SECONDS)
+        if cached is not None:
+            return DividendHistory(**cached)
 
     history = DividendHistory()
 
@@ -660,6 +752,11 @@ def fetch_dividend_history(query: str) -> DividendHistory:
         history.payments.append(DividendPayment(date=iso_date, amount=value))
 
     history.payments.reverse()  # most recent first for display
+
+    # Cache the result
+    if CACHE_ENABLED:
+        set_cached(cache_key, history.to_dict())
+
     return history
 
 
@@ -689,6 +786,14 @@ def fetch_historical_prices(
         raise StockDataError("Please enter a stock name or ticker.")
 
     safe_period = period if period in HISTORY_PERIODS else HISTORY_DEFAULT_PERIOD
+    cache_key = f"stock:history:{ticker_symbol}:{safe_period}"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_STOCK_SECONDS)
+        if cached is not None:
+            return HistoricalPrices(**cached)
+
     prices = HistoricalPrices(period=safe_period)
 
     try:
@@ -730,6 +835,10 @@ def fetch_historical_prices(
             else str(date)[:10]
         )
         prices.prices.append(HistoricalPrice(date=iso_date, close=value))
+
+    # Cache the result
+    if CACHE_ENABLED:
+        set_cached(cache_key, prices.to_dict())
 
     return prices
 

@@ -49,6 +49,10 @@ class NewsRetryTests(unittest.TestCase):
         self._sleep_patch.start()
         self.addCleanup(self._sleep_patch.stop)
 
+        # Clear cache before each test for isolation
+        from core.cache import clear_cache
+        clear_cache()
+
     def _patch_get(self, side_effect=None, return_value=None) -> mock._patch:
         if return_value is not None:
             return mock.patch.object(news.requests, "get", return_value=return_value)

@@ -11,6 +11,8 @@ from typing import Any
 import requests
 
 from core.config import NEWS_API_KEY
+from core.cache import get_cached, set_cached
+from core.cache_config import CACHE_ENABLED, CACHE_TTL_NEWS_SECONDS
 
 
 NEWS_API_URL = "https://newsapi.org/v2/everything"
@@ -62,6 +64,16 @@ def fetch_stock_news(
             "NewsAPI key is missing. Add NEWS_API_KEY to your .env file."
         )
 
+    # Build cache key from query parameters
+    ticker_part = f":{ticker}" if ticker else ""
+    cache_key = f"news:{stock_name.lower().replace(' ', '_')}{ticker_part}:{article_count}"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_NEWS_SECONDS)
+        if cached is not None:
+            return [NewsArticle(**item) for item in cached]
+
     query_parts = [
         f'"{stock_name}"',
         f'"{stock_name} stock"',
@@ -98,7 +110,13 @@ def fetch_stock_news(
     articles: list[dict[str, Any]] = payload.get("articles") or []
     articles.sort(key=lambda article: article.get("publishedAt") or "", reverse=True)
 
-    return _deduplicate_articles(articles, article_count)
+    result = _deduplicate_articles(articles, article_count)
+
+    # Cache the result
+    if CACHE_ENABLED:
+        set_cached(cache_key, [article.to_dict() for article in result])
+
+    return result
 
 
 def _request_news_with_retries(params: dict[str, Any]) -> requests.Response:

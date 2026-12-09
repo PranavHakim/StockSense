@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import logging
 import time
 import webbrowser
@@ -17,7 +18,10 @@ from ui.display import (
     ask_company_selection,
     ask_exchange,
     ask_menu_choice,
+    ask_portfolio_menu_choice,
     ask_stock_name,
+    ask_transaction_details,
+    ask_transaction_type,
     ask_watchlist_selection,
     build_loading_message,
     console,
@@ -38,6 +42,8 @@ from ui.display import (
     show_currency_rates,
     show_news,
     show_no_results,
+    show_portfolio,
+    show_portfolio_menu,
     show_session_statistics,
     show_shareholding_pattern,
     show_quarterly_results,
@@ -45,14 +51,42 @@ from ui.display import (
     show_historical_chart,
     show_stock_info,
     show_success,
+    show_transaction_added,
     show_watchlist,
     show_watchlist_empty,
     show_startup_splash,
     show_warning,
+    show_holding_transactions,
+    show_portfolio_exported,
+    show_enhanced_news,
+    show_news_summary_stats,
 )
 from export import export_result_to_excel
 from api.market import MarketIndex, fetch_commodities, fetch_currency_rates, fetch_global_indices, fetch_market_movers, fetch_market_overview
 from api.news import NewsArticle, NewsError, fetch_stock_news
+from api.news_intelligence import (
+    EnhancedNewsArticle,
+    NewsCategory,
+    NewsSentiment,
+    fetch_enhanced_stock_news,
+    get_news_summary_stats,
+)
+from api.ai_summary import (
+    AIError,
+    StockSummary,
+    NewsSummary,
+    generate_stock_summary,
+    generate_news_summary,
+    is_ai_available,
+)
+from api.analytics import (
+    FundamentalAnalysis,
+    HealthGrade,
+    SignalStrength,
+    analyze_stock_fundamentals,
+    compare_with_peers,
+    format_fundamental_analysis,
+)
 from utils.paths import log_file
 from core.search import CompanySearchEngine, CompanySearchError, ListedCompany
 from core.watchlist import (
@@ -63,10 +97,59 @@ from core.watchlist import (
     remove_from_watchlist,
 )
 from api.stock import StockDataError, StockInfo, fetch_dividend_history, fetch_historical_prices, fetch_quarterly_results, fetch_shareholding_pattern, fetch_stock_info
+from core.cache_config import apply_cli_overrides
+from core.settings import get_settings
+from ui.charts import (
+    PricePoint,
+    create_ascii_chart,
+    create_candlestick_chart,
+    generate_braille_sparkline,
+    generate_sparkline,
+)
 
 
 MAX_HISTORY = 10
 LOG_FILE = log_file()
+
+# AI availability flag (checked at startup)
+_AI_AVAILABLE = False
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse command-line arguments."""
+    parser = argparse.ArgumentParser(
+        description="StockSense — Terminal stock research tool",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Disable all caching; always fetch fresh data",
+    )
+    parser.add_argument(
+        "--force-refresh",
+        action="store_true",
+        help="Bypass cache for this run; fetch fresh data but still cache results",
+    )
+    parser.add_argument(
+        "--cache-ttl-stock",
+        type=int,
+        metavar="SECONDS",
+        help="Override cache TTL for stock data (default: 300s)",
+    )
+    parser.add_argument(
+        "--cache-ttl-news",
+        type=int,
+        metavar="SECONDS",
+        help="Override cache TTL for news (default: 600s)",
+    )
+    parser.add_argument(
+        "--cache-ttl-market",
+        type=int,
+        metavar="SECONDS",
+        help="Override cache TTL for market data (default: 120s)",
+    )
+    return parser.parse_args(argv)
 
 
 @dataclass(slots=True)
@@ -142,9 +225,22 @@ def _build_init_lines(search_engine: CompanySearchEngine, state: SessionState) -
     ]
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Run the StockSense application."""
+    global _AI_AVAILABLE
+    args = parse_args(argv)
+    apply_cli_overrides(
+        no_cache=args.no_cache,
+        force_refresh=args.force_refresh,
+        cache_ttl_stock=args.cache_ttl_stock,
+        cache_ttl_news=args.cache_ttl_news,
+        cache_ttl_market=args.cache_ttl_market,
+    )
     configure_logging()
+    
+    # Check AI availability once at startup
+    _AI_AVAILABLE = is_ai_available()
+    
     state = SessionState(session_start=datetime.now())
 
     try:
@@ -215,11 +311,14 @@ def main() -> None:
                 handle_watchlist_view(state, search_engine)
 
             elif choice == 11:
+                handle_portfolio_menu(state)
+
+            elif choice == 12:
                 show_exit_message()
                 time.sleep(1)
                 break
 
-            if choice not in (3, 4, 5, 11):
+            if choice not in (3, 4, 5, 12):
                 show_footer()
                 console.input("\nPress Enter to continue...")
 
@@ -390,24 +489,50 @@ def company_menu(stock: StockInfo, state: SessionState) -> None:
             + (" [bright_yellow]★ saved[/bright_yellow]" if saved else "")
         )
         toggle_label = "Remove from Watchlist" if saved else "Add to Watchlist"
-        console.print(
-            "[1] Overview\n"
-            "[2] Company Profile\n"
-            "[3] Financial Metrics\n"
-            "[4] Business Summary\n"
-            "[5] Shareholding Pattern\n"
-            "[6] Quarterly Results\n"
-            "[7] Dividend History\n"
-            "[8] Historical Chart\n"
-            "[9] Latest News\n"
-            "[10] Export Report\n"
-            f"[11] {toggle_label}\n"
-            "[12] Back to Main Menu\n"
-        )
+        
+        # Build menu dynamically based on AI availability
+        menu_lines = [
+            "[1] Overview",
+            "[2] Company Profile",
+            "[3] Financial Metrics",
+            "[4] Advanced Analytics",
+            "[5] Terminal Charts",
+            "[6] Business Summary",
+            "[7] Shareholding Pattern",
+            "[8] Quarterly Results",
+            "[9] Dividend History",
+            "[10] Historical Chart",
+            "[11] Latest News",
+        ]
+        
+        if _AI_AVAILABLE:
+            menu_lines.append("[12] AI Research Summary")
+            menu_lines.append("[13] AI News Summary")
+            export_num = 14
+            watchlist_num = 15
+            back_num = 16
+        else:
+            menu_lines.append("[12] Enhanced News")
+            export_num = 13
+            watchlist_num = 14
+            back_num = 15
+            
+        menu_lines.append(f"[{export_num}] Export Report")
+        menu_lines.append(f"[{watchlist_num}] {toggle_label}")
+        menu_lines.append(f"[{back_num}] Back to Main Menu")
+        
+        console.print("\n".join(menu_lines))
+
+        # Build valid choices
+        base_choices = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]
+        if _AI_AVAILABLE:
+            choices = base_choices + ["12", "13", str(export_num), str(watchlist_num), str(back_num)]
+        else:
+            choices = base_choices + ["12", str(export_num), str(watchlist_num), str(back_num)]
 
         choice = Prompt.ask(
             "Select option",
-            choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
+            choices=choices,
         )
 
         if choice == "1":
@@ -426,38 +551,58 @@ def company_menu(stock: StockInfo, state: SessionState) -> None:
             console.input("\nPress Enter to return...")
 
         elif choice == "4":
+            handle_advanced_analytics(stock, state)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "5":
+            handle_terminal_charts(stock, state)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "6":
             console.clear()
             show_business_summary(stock)
             console.input("\nPress Enter to return...")
 
-        elif choice == "5":
+        elif choice == "7":
             handle_shareholding_pattern(stock)
             console.input("\nPress Enter to return...")
 
-        elif choice == "6":
+        elif choice == "8":
             handle_quarterly_results(stock)
             console.input("\nPress Enter to return...")
 
-        elif choice == "7":
+        elif choice == "9":
             handle_dividend_history(stock)
             console.input("\nPress Enter to return...")
 
-        elif choice == "8":
+        elif choice == "10":
             handle_historical_chart(stock)
             console.input("\nPress Enter to return...")
 
-        elif choice == "9":
+        elif choice == "11":
             handle_company_news(stock, state)
             console.input("\nPress Enter to return...")
 
-        elif choice == "10":
+        elif choice == "12" and not _AI_AVAILABLE:
+            handle_enhanced_news(stock, state)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "12" and _AI_AVAILABLE:
+            handle_ai_research_summary(stock, state)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "13" and _AI_AVAILABLE:
+            handle_ai_news_summary(stock, state)
+            console.input("\nPress Enter to return...")
+
+        elif choice == str(export_num):
             handle_export(state)
             console.input("\nPress Enter to return...")
 
-        elif choice == "11":
+        elif choice == str(watchlist_num):
             handle_watchlist_toggle(stock)
 
-        elif choice == "12":
+        elif choice == str(back_num):
             raise StopIteration
 
 
@@ -549,6 +694,194 @@ def handle_watchlist_view(
         pass
 
 
+def handle_advanced_analytics(stock: StockInfo, state: SessionState) -> None:
+    """Perform and display advanced fundamental analysis for a stock."""
+    console.clear()
+    try:
+        with console.status(
+            build_loading_message("Performing fundamental analysis..."),
+            spinner="dots",
+        ):
+            analysis = analyze_stock_fundamentals(stock, include_peers=False)
+    except StockDataError as exc:
+        show_error(str(exc))
+        return
+    except RequestException:
+        show_error("No internet connection.")
+        return
+    except Exception as exc:
+        logging.exception("Unexpected error in advanced analytics.")
+        show_error(f"Analysis failed: {exc}")
+        return
+
+    # Display the formatted analysis
+    formatted = format_fundamental_analysis(analysis)
+    console.print(formatted)
+    
+    # Print the tables
+    from rich.table import Table
+    
+    # Score breakdown table
+    score = analysis.score
+    comp_table = Table(title="Score Breakdown", show_header=True, show_lines=True)
+    comp_table.add_column("Component", style="bold bright_cyan")
+    comp_table.add_column("Score", justify="right", style="bright_white")
+    comp_table.add_column("Weight", justify="right", style="bright_black")
+    comp_table.add_column("Rationale", style="bright_white")
+    
+    for comp in score.components:
+        comp_table.add_row(
+            comp.name,
+            f"{comp.score:.0f}/100",
+            f"{comp.weight:.0%}",
+            comp.rationale[:80] + "..." if len(comp.rationale) > 80 else comp.rationale,
+        )
+    
+    console.print(comp_table)
+    console.print()
+    
+    # Key ratios table
+    ratios = analysis.ratios
+    ratio_table = Table(title="Key Financial Ratios", show_header=True, show_lines=True)
+    ratio_table.add_column("Metric", style="bold bright_cyan")
+    ratio_table.add_column("Value", justify="right", style="bright_white")
+    ratio_table.add_column("Sector Avg", justify="right", style="bright_black")
+    ratio_table.add_column("Assessment", style="white")
+    
+    from api.analytics import _get_sector, SECTOR_BENCHMARKS
+    sector = _get_sector(stock)
+    benchmarks = SECTOR_BENCHMARKS.get(sector, SECTOR_BENCHMARKS["default"])
+    
+    ratio_rows = [
+        ("P/E Ratio", ratios.pe_ratio, benchmarks.get("pe_ratio"), "lower is better"),
+        ("Forward P/E", ratios.forward_pe, None, "lower is better"),
+        ("P/B Ratio", ratios.pb_ratio, benchmarks.get("pb_ratio"), "lower is better"),
+        ("ROE (%)", ratios.roe, benchmarks.get("roe"), "higher is better"),
+        ("ROA (%)", ratios.roa, None, "higher is better"),
+        ("Net Margin (%)", ratios.net_margin, benchmarks.get("net_margin"), "higher is better"),
+        ("Gross Margin (%)", ratios.gross_margin, None, "higher is better"),
+        ("Op Margin (%)", ratios.operating_margin, None, "higher is better"),
+        ("D/E Ratio", ratios.debt_to_equity, benchmarks.get("debt_to_equity"), "lower is better"),
+        ("Current Ratio", ratios.current_ratio, None, ">1.5 preferred"),
+        ("Revenue Growth (%)", ratios.revenue_growth, None, "higher is better"),
+        ("Dividend Yield (%)", stock.dividend_yield, None, "income"),
+    ]
+    
+    for label, value, bench, note in ratio_rows:
+        if value is not None:
+            val_str = f"{value:.1f}" if isinstance(value, float) else str(value)
+            bench_str = f"{bench:.1f}" if bench else "N/A"
+            
+            # Quick assessment
+            if "lower is better" in note and bench:
+                assess = "[green]✓ Good[/green]" if value <= bench * 1.1 else "[yellow]⚠ High[/yellow]"
+            elif "higher is better" in note and bench:
+                assess = "[green]✓ Good[/green]" if value >= bench * 0.9 else "[yellow]⚠ Low[/yellow]"
+            elif "higher is better" in note:
+                assess = "[green]✓ Positive[/green]" if value > 0 else "[yellow]⚠ Negative[/yellow]"
+            else:
+                assess = note
+            
+            ratio_table.add_row(label, val_str, bench_str, assess)
+    
+    console.print(ratio_table)
+    console.print()
+    
+    # Strengths, Concerns, Red Flags
+    if analysis.key_strengths:
+        console.print("[green]Key Strengths:[/green]")
+        for s in analysis.key_strengths:
+            console.print(f"  ✓ {s}")
+        console.print()
+    
+    if analysis.key_concerns:
+        console.print("[yellow]Concerns:[/yellow]")
+        for c in analysis.key_concerns:
+            console.print(f"  ⚠ {c}")
+        console.print()
+    
+    if analysis.red_flags:
+        console.print("[red]Red Flags:[/red]")
+        for r in analysis.red_flags:
+            console.print(f"  ⛔ {r}")
+        console.print()
+
+
+def handle_terminal_charts(stock: StockInfo, state: SessionState) -> None:
+    """Display terminal charts for the selected stock."""
+    console.clear()
+    
+    # Chart type selection
+    chart_type = Prompt.ask(
+        "Chart type",
+        choices=["1", "2", "3", "4"],
+        default="1",
+        show_choices=False,
+    )
+    
+    period = Prompt.ask(
+        "Chart period",
+        choices=["1mo", "3mo", "6mo", "1y", "2y", "5y"],
+        default="1y",
+    )
+    
+    try:
+        with console.status(
+            build_loading_message("Fetching historical prices..."),
+            spinner="dots",
+        ):
+            prices = fetch_historical_prices(stock.ticker, period)
+    except StockDataError as exc:
+        show_error(str(exc))
+        return
+    except RequestException:
+        show_error("No internet connection.")
+        return
+    
+    if not prices:
+        show_error("No price data available for this period.")
+        return
+    
+    # Convert to PricePoint objects
+    points = []
+    for p in prices:
+        points.append(PricePoint(
+            timestamp=p.date,
+            price=float(p.close),
+            volume=int(p.volume) if p.volume else None,
+            high=float(p.high) if p.high else None,
+            low=float(p.low) if p.low else None,
+            open=float(p.open) if p.open else None,
+        ))
+    
+    console.clear()
+    
+    if chart_type == "1":
+        # ASCII line chart with volume
+        chart = create_ascii_chart(points, width=100, height=25, show_volume=True, title=f"{stock.company_name} ({stock.ticker}) - {period}")
+        console.print(chart)
+    elif chart_type == "2":
+        # Candlestick chart
+        chart = create_candlestick_chart(points, width=100, height=25, title=f"{stock.company_name} ({stock.ticker}) - {period}")
+        console.print(chart)
+    elif chart_type == "3":
+        # Braille sparkline
+        price_values = [p.price for p in points]
+        spark = generate_braille_sparkline(price_values, width=50)
+        console.print(f"[bold]{stock.company_name} ({stock.ticker}) - {period}[/bold]")
+        console.print(spark)
+        console.print(f"Current: {points[-1].price:.2f}" if points else "")
+        console.print(f"Change: {points[-1].price - points[0].price:+.2f} ({((points[-1].price - points[0].price) / points[0].price) * 100:+.2f}%)" if len(points) > 1 else "")
+    elif chart_type == "4":
+        # Standard sparkline
+        price_values = [p.price for p in points]
+        spark = generate_sparkline(price_values, width=80)
+        console.print(f"[bold]{stock.company_name} ({stock.ticker}) - {period}[/bold]")
+        console.print(spark)
+        console.print(f"Current: {points[-1].price:.2f}" if points else "")
+        console.print(f"Change: {points[-1].price - points[0].price:+.2f} ({((points[-1].price - points[0].price) / points[0].price) * 100:+.2f}%)" if len(points) > 1 else "")
+
+
 def handle_historical_chart(stock: StockInfo) -> None:
     """Fetch and render a historical price chart from the company menu.
 
@@ -637,6 +970,47 @@ def handle_shareholding_pattern(stock: StockInfo) -> None:
     show_shareholding_pattern(pattern)
 
 
+def handle_enhanced_news(stock: StockInfo, state: SessionState) -> None:
+    """Fetch and display enhanced news with intelligence metadata."""
+    console.clear()
+    count = ask_article_count(default=15)
+    try:
+        with console.status(
+            build_loading_message("Fetching enhanced news..."),
+            spinner="dots",
+        ):
+            enhanced_articles = fetch_enhanced_stock_news(
+                stock.company_name,
+                count,
+                stock.ticker,
+                min_relevance=0.1,
+            )
+    except NewsError as exc:
+        show_error(str(exc))
+        return
+    except RequestException:
+        show_error("No internet connection.")
+        return
+    except Exception as exc:
+        logging.exception("Enhanced news fetch failed.")
+        show_error(f"Could not fetch enhanced news: {exc}")
+        return
+
+    if not enhanced_articles:
+        show_warning("No enhanced news articles found.")
+        return
+
+    # Show enhanced news table
+    show_enhanced_news(enhanced_articles)
+    
+    # Show summary stats
+    stats = get_news_summary_stats(enhanced_articles)
+    show_news_summary_stats(stats)
+    
+    # Allow opening articles
+    open_selected_article(enhanced_articles)
+
+
 def handle_company_news(stock: StockInfo, state: SessionState) -> None:
     """Fetch and display company news from the company menu.
 
@@ -661,6 +1035,88 @@ def handle_company_news(stock: StockInfo, state: SessionState) -> None:
 
     show_news(state.previous_news)
     open_selected_article(state.previous_news)
+
+
+def handle_ai_research_summary(stock: StockInfo, state: SessionState) -> None:
+    """Generate and display AI research summary for the stock."""
+    console.clear()
+    
+    try:
+        with console.status(
+            build_loading_message("Generating AI research summary..."),
+            spinner="dots",
+        ):
+            summary: StockSummary = generate_stock_summary(stock, state.previous_news)
+    except AIError as exc:
+        if exc.status_code == 400:
+            show_error("AI is not configured. Enable it in settings with STOCKSENSE_AI_ENABLED=true and provide an API key.")
+        elif exc.status_code == 503:
+            show_error("AI service temporarily unavailable. Please try again later.")
+        else:
+            show_error(f"AI summary failed: {exc.message}")
+        return
+    except RequestException:
+        show_error("No internet connection.")
+        return
+    except Exception as exc:
+        logging.exception("AI research summary failed.")
+        show_error(f"Could not generate AI summary: {exc}")
+        return
+
+    # Display the summary
+    console.print(summary.to_text())
+    console.print()
+
+
+def handle_ai_news_summary(stock: StockInfo, state: SessionState) -> None:
+    """Generate and display AI news summary for the stock."""
+    console.clear()
+    
+    if not state.previous_news:
+        count = ask_article_count(default=10)
+        try:
+            with console.status("Fetching latest news...", spinner="dots"):
+                state.previous_news = fetch_stock_news(
+                    stock.company_name,
+                    count,
+                    stock.ticker,
+                )
+        except NewsError as exc:
+            show_error(str(exc))
+            return
+        except RequestException:
+            show_error("No internet connection.")
+            return
+
+    if not state.previous_news:
+        show_warning("No news articles available to summarize.")
+        return
+
+    try:
+        with console.status(
+            build_loading_message("Generating AI news summary..."),
+            spinner="dots",
+        ):
+            summary: NewsSummary = generate_news_summary(state.previous_news, stock.company_name)
+    except AIError as exc:
+        if exc.status_code == 400:
+            show_error("AI is not configured. Enable it in settings with STOCKSENSE_AI_ENABLED=true and provide an API key.")
+        elif exc.status_code == 503:
+            show_error("AI service temporarily unavailable. Please try again later.")
+        else:
+            show_error(f"AI summary failed: {exc.message}")
+        return
+    except RequestException:
+        show_error("No internet connection.")
+        return
+    except Exception as exc:
+        logging.exception("AI news summary failed.")
+        show_error(f"Could not generate AI news summary: {exc}")
+        return
+
+    # Display the summary
+    console.print(summary.to_text())
+    console.print()
 
 
 def select_company(
@@ -731,6 +1187,334 @@ def handle_export(state: SessionState) -> bool:
     show_success(f"Exported Excel report to {path}")
     state.export_count += 1
     return True
+
+
+def handle_portfolio_menu(state: SessionState) -> None:
+    """Main portfolio management menu loop."""
+    while True:
+        console.clear()
+        show_portfolio_menu()
+        choice = ask_portfolio_menu_choice()
+
+        if choice == 1:
+            handle_view_portfolio()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 2:
+            handle_add_transaction()
+
+        elif choice == 3:
+            handle_update_prices(state)
+            console.input("\nPress Enter to return...")
+
+        elif choice == 4:
+            handle_view_transactions()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 5:
+            handle_export_portfolio()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 6:
+            handle_portfolio_settings()
+            console.input("\nPress Enter to return...")
+
+        elif choice == 7:
+            break
+
+
+def handle_view_portfolio() -> None:
+    """View the default portfolio."""
+    try:
+        portfolio = load_portfolio()
+        console.clear()
+        show_portfolio(portfolio, include_closed=True)
+    except FileNotFoundError:
+        console.clear()
+        console.print(
+            "[yellow]No portfolio found.[/yellow]\n"
+            "Create one by adding a transaction from the portfolio menu."
+        )
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+
+
+def handle_add_transaction() -> None:
+    """Add a new transaction to the portfolio."""
+    txn_type = ask_transaction_type()
+    details = ask_transaction_details(txn_type)
+    if not details:
+        return
+
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        portfolio = Portfolio(name="Default")
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+
+    transaction = Transaction(
+        ticker=details["ticker"],
+        exchange=details["exchange"],
+        company_name=details["company_name"],
+        quantity=details["quantity"],
+        price_per_share=details["price_per_share"],
+        fees=details["fees"],
+        taxes=details["taxes"],
+        date=details["date"],
+        notes=details["notes"],
+        transaction_type=details["transaction_type"],
+    )
+
+    try:
+        portfolio.add_transaction(transaction)
+        save_portfolio(portfolio)
+        show_transaction_added(transaction)
+    except ValueError as exc:
+        show_error(str(exc))
+    except Exception as exc:
+        logging.exception("Failed to add transaction.")
+        show_error(f"Could not add transaction: {exc}")
+    console.input("\nPress Enter to return...")
+
+
+def handle_update_prices(state: SessionState) -> None:
+    """Update current prices for all active holdings."""
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+
+    active_holdings = portfolio.active_holdings
+    if not active_holdings:
+        show_warning("No active holdings to update.")
+        return
+
+    console.clear()
+    console.print(f"[bold]Updating prices for {len(active_holdings)} holdings...[/bold]\n")
+
+    updated = 0
+    failed = 0
+    for holding in active_holdings:
+        console.print(f"Fetching {holding.ticker}...")
+        try:
+            stock = fetch_stock_info(holding.ticker)
+            holding.update_price(stock.current_price)
+            updated += 1
+            console.print(f"  [green]OK[/green] {holding.ticker} @ {stock.current_price}")
+        except Exception as exc:
+            failed += 1
+            console.print(f"  [red]FAILED[/red] {holding.ticker}: {exc}")
+
+    if updated:
+        save_portfolio(portfolio)
+        show_success(f"Updated {updated} holding(s)." + (f" {failed} failed." if failed else ""))
+    else:
+        show_warning("No prices could be updated.")
+
+
+def handle_view_transactions() -> None:
+    """View transactions for a specific holding."""
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+
+    active_holdings = portfolio.active_holdings
+    if not active_holdings:
+        show_warning("No active holdings.")
+        return
+
+    console.clear()
+    console.print("[bold]Select a holding to view transactions:[/bold]\n")
+    for i, holding in enumerate(active_holdings, 1):
+        console.print(f"  [{i}] {holding.company_name} ({holding.ticker})")
+
+    choice = Prompt.ask(
+        "Select holding number",
+        choices=[str(i) for i in range(1, len(active_holdings) + 1)],
+    )
+    holding = active_holdings[int(choice) - 1]
+    console.clear()
+    show_holding_transactions(holding)
+
+
+def handle_export_portfolio() -> None:
+    """Export portfolio to JSON."""
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+
+    from datetime import datetime
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    from utils.paths import exports_dir
+    path = exports_dir() / f"portfolio_{timestamp}.json"
+
+    try:
+        portfolio.save_to_json(path)
+        show_portfolio_exported(str(path))
+    except Exception as exc:
+        logging.exception("Portfolio export failed.")
+        show_error(f"Could not export portfolio: {exc}")
+
+
+def handle_portfolio_settings() -> None:
+    """Portfolio settings submenu."""
+    console.clear()
+    console.print("[bold]Portfolio Settings[/bold]\n")
+    console.print("[1] Rename Portfolio")
+    console.print("[2] Change Currency")
+    console.print("[3] Backup Portfolio")
+    console.print("[4] Restore Portfolio")
+    console.print("[5] Delete Portfolio")
+    console.print("[6] Back")
+
+    choice = Prompt.ask(
+        "Select option",
+        choices=["1", "2", "3", "4", "5", "6"],
+    )
+
+    if choice == "1":
+        handle_rename_portfolio()
+    elif choice == "2":
+        handle_change_currency()
+    elif choice == "3":
+        handle_backup_portfolio()
+    elif choice == "4":
+        handle_restore_portfolio()
+    elif choice == "5":
+        handle_delete_portfolio()
+
+
+def handle_rename_portfolio() -> None:
+    """Rename the portfolio."""
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+
+    new_name = Prompt.ask("New portfolio name", default=portfolio.name).strip()
+    if new_name:
+        portfolio.name = new_name
+        save_portfolio(portfolio)
+        show_success(f"Portfolio renamed to '{new_name}'.")
+    else:
+        show_warning("Name cannot be empty.")
+    console.input("\nPress Enter to return...")
+
+
+def handle_change_currency() -> None:
+    """Change portfolio currency."""
+    try:
+        portfolio = load_portfolio()
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+        return
+    except Exception as exc:
+        logging.exception("Failed to load portfolio.")
+        show_error(f"Could not load portfolio: {exc}")
+        return
+
+    console.print("[1] INR\n[2] USD")
+    choice = Prompt.ask("Select currency", choices=["1", "2"])
+    currency = "INR" if choice == "1" else "USD"
+    portfolio.currency = currency
+    save_portfolio(portfolio)
+    show_success(f"Currency changed to {currency}.")
+    console.input("\nPress Enter to return...")
+
+
+def handle_backup_portfolio() -> None:
+    """Create a backup of the portfolio."""
+    try:
+        backup_path = backup_portfolio()
+        show_success(f"Portfolio backed up to {backup_path}")
+    except FileNotFoundError:
+        show_warning("No portfolio found to backup.")
+    except Exception as exc:
+        logging.exception("Backup failed.")
+        show_error(f"Backup failed: {exc}")
+    console.input("\nPress Enter to return...")
+
+
+def handle_restore_portfolio() -> None:
+    """Restore portfolio from a backup."""
+    try:
+        backups = list_portfolios()
+    except Exception as exc:
+        logging.exception("Failed to list backups.")
+        show_error(f"Could not list backups: {exc}")
+        return
+
+    if not backups:
+        show_warning("No backups found.")
+        console.input("\nPress Enter to return...")
+        return
+
+    console.clear()
+    console.print("[bold]Available backups:[/bold]\n")
+    for i, backup in enumerate(backups, 1):
+        console.print(f"  [{i}] {backup.name} ({backup.stat().st_size} bytes)")
+
+    choice = Prompt.ask(
+        "Select backup to restore",
+        choices=[str(i) for i in range(1, len(backups) + 1)],
+    )
+    backup_path = backups[int(choice) - 1]
+
+    try:
+        restore_portfolio(backup_path)
+        show_success(f"Portfolio restored from {backup_path.name}.")
+    except Exception as exc:
+        logging.exception("Restore failed.")
+        show_error(f"Restore failed: {exc}")
+    console.input("\nPress Enter to return...")
+
+
+def handle_delete_portfolio() -> None:
+    """Delete the current portfolio."""
+    confirm = Prompt.ask(
+        "Are you sure you want to delete the portfolio? This cannot be undone. (yes/no)",
+        choices=["yes", "no"],
+        default="no",
+    )
+    if confirm != "yes":
+        show_warning("Deletion cancelled.")
+        return
+
+    try:
+        delete_portfolio()
+        show_success("Portfolio deleted.")
+    except FileNotFoundError:
+        show_warning("No portfolio found.")
+    except Exception as exc:
+        logging.exception("Delete failed.")
+        show_error(f"Delete failed: {exc}")
+    console.input("\nPress Enter to return...")
 
 
 if __name__ == "__main__":

@@ -11,11 +11,14 @@ Provides the framework for:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 from typing import Any
 import logging
 
 import yfinance as yf  # type: ignore
+
+from core.cache import get_cached, set_cached
+from core.cache_config import CACHE_ENABLED, CACHE_TTL_MARKET_SECONDS
 
 # ============================================================
 # Symbols
@@ -73,6 +76,10 @@ class MarketIndex:
     change: float
     change_percent: float
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
+
 
 @dataclass(slots=True)
 class MarketMover:
@@ -83,6 +90,10 @@ class MarketMover:
     price: float
     change_percent: float
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
+
 
 @dataclass(slots=True)
 class Commodity:
@@ -92,6 +103,10 @@ class Commodity:
     price: float
     change_percent: float
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
+
 
 @dataclass(slots=True)
 class CurrencyRate:
@@ -100,6 +115,10 @@ class CurrencyRate:
     pair: str
     value: float
     change_percent: float
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return as a plain dictionary for JSON serialization."""
+        return asdict(self)
 
 
 @dataclass(slots=True)
@@ -116,6 +135,14 @@ class SectorPerformance:
 
 def fetch_market_overview() -> list[MarketIndex]:
     """Fetch live Indian market indices."""
+
+    cache_key = "market:overview"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_MARKET_SECONDS)
+        if cached is not None:
+            return [MarketIndex(**item) for item in cached]
 
     symbols = INDIAN_INDICES
 
@@ -168,6 +195,10 @@ def fetch_market_overview() -> list[MarketIndex]:
         except Exception:
             logging.exception("Failed to fetch %s", symbol)
 
+    # Cache the result (only if non-empty to prevent cache poisoning)
+    if CACHE_ENABLED and indices:
+        set_cached(cache_key, [idx.to_dict() for idx in indices])
+
     return indices
 
 
@@ -219,8 +250,27 @@ def fetch_market_movers(
     """
     limit = max(1, min(limit, 250))
 
+    cache_key_gainers = f"market:movers:gainers:{limit}"
+    cache_key_losers = f"market:movers:losers:{limit}"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached_gainers = get_cached(cache_key_gainers, CACHE_TTL_MARKET_SECONDS)
+        cached_losers = get_cached(cache_key_losers, CACHE_TTL_MARKET_SECONDS)
+        if cached_gainers is not None and cached_losers is not None:
+            return (
+                [MarketMover(**item) for item in cached_gainers],
+                [MarketMover(**item) for item in cached_losers],
+            )
+
     gainers = _screen_indian_movers(limit, descending=True)
     losers = _screen_indian_movers(limit, descending=False)
+
+    # Cache the results (only if non-empty to prevent cache poisoning)
+    if CACHE_ENABLED and gainers:
+        set_cached(cache_key_gainers, [m.to_dict() for m in gainers])
+    if CACHE_ENABLED and losers:
+        set_cached(cache_key_losers, [m.to_dict() for m in losers])
 
     return gainers, losers
 
@@ -336,7 +386,21 @@ def fetch_global_indices() -> list[MarketIndex]:
     Returns an empty list when the download fails or no data is available
     so the caller can degrade gracefully without crashing.
     """
-    return _fetch_indices(GLOBAL_INDICES, "global indices")
+    cache_key = "market:global_indices"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_MARKET_SECONDS)
+        if cached is not None:
+            return [MarketIndex(**item) for item in cached]
+
+    result = _fetch_indices(GLOBAL_INDICES, "global indices")
+
+    # Cache the result (only if non-empty to prevent cache poisoning)
+    if CACHE_ENABLED and result:
+        set_cached(cache_key, [idx.to_dict() for idx in result])
+
+    return result
 
 
 def _fetch_indices(
@@ -422,6 +486,14 @@ def fetch_commodities() -> list[Commodity]:
     Returns an empty list when the download fails or no data is available
     so the caller can degrade gracefully without crashing.
     """
+    cache_key = "market:commodities"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_MARKET_SECONDS)
+        if cached is not None:
+            return [Commodity(**item) for item in cached]
+
     try:
         data = yf.download(  # type: ignore
             tickers=list(COMMODITY_SYMBOLS.keys()),
@@ -471,6 +543,10 @@ def fetch_commodities() -> list[Commodity]:
         except Exception:
             logging.exception("Failed to fetch %s", symbol)
 
+    # Cache the result (only if non-empty to prevent cache poisoning)
+    if CACHE_ENABLED and commodities:
+        set_cached(cache_key, [c.to_dict() for c in commodities])
+
     return commodities
 
 
@@ -489,6 +565,14 @@ def fetch_currency_rates() -> list[CurrencyRate]:
     Returns an empty list when the download fails or no data is available
     so the caller can degrade gracefully without crashing.
     """
+    cache_key = "market:currency_rates"
+
+    # Try cache first
+    if CACHE_ENABLED:
+        cached = get_cached(cache_key, CACHE_TTL_MARKET_SECONDS)
+        if cached is not None:
+            return [CurrencyRate(**item) for item in cached]
+
     try:
         data = yf.download(  # type: ignore
             tickers=list(CURRENCIES.keys()),
@@ -537,5 +621,9 @@ def fetch_currency_rates() -> list[CurrencyRate]:
 
         except Exception:
             logging.exception("Failed to fetch %s", symbol)
+
+    # Cache the result (only if non-empty to prevent cache poisoning)
+    if CACHE_ENABLED and rates:
+        set_cached(cache_key, [r.to_dict() for r in rates])
 
     return rates

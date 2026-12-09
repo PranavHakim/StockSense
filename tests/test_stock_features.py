@@ -8,6 +8,7 @@ data is verified to degrade gracefully.
 
 from __future__ import annotations
 
+import json
 import unittest
 from unittest import mock
 
@@ -18,6 +19,7 @@ from api.stock import (
     DividendHistory,
     HistoricalPrices,
     QuarterlyResults,
+    QuarterlyResult,
     ShareholdingPattern,
 )
 from tests.helpers import (
@@ -31,6 +33,12 @@ from tests.helpers import (
 
 class ShareholdingPatternTests(unittest.TestCase):
     """Exercises fetch_shareholding_pattern with mocked yfinance."""
+
+    def setUp(self) -> None:
+        # Disable disk caching so unit tests don't pollute the live cache/ directory
+        self._cache_patcher = mock.patch.object(stock, "CACHE_ENABLED", False)
+        self._cache_patcher.start()
+        self.addCleanup(self._cache_patcher.stop)
 
     def _patch_ticker(self, ticker: FakeTicker) -> mock._patch:
         return mock.patch.object(stock.yf, "Ticker", return_value=ticker)
@@ -64,6 +72,12 @@ class ShareholdingPatternTests(unittest.TestCase):
 class QuarterlyResultsTests(unittest.TestCase):
     """Exercises fetch_quarterly_results with mocked yfinance."""
 
+    def setUp(self) -> None:
+        # Disable disk caching so unit tests don't pollute the live cache/ directory
+        self._cache_patcher = mock.patch.object(stock, "CACHE_ENABLED", False)
+        self._cache_patcher.start()
+        self.addCleanup(self._cache_patcher.stop)
+
     def test_populates_quarters_from_income_stmt(self) -> None:
         stmt = make_quarterly_income_stmt([
             ("2026-06-30", {
@@ -94,9 +108,52 @@ class QuarterlyResultsTests(unittest.TestCase):
         self.assertIsInstance(results, QuarterlyResults)
         self.assertEqual(results.quarters, [])
 
+    def test_from_dict_round_trips_through_json(self) -> None:
+        """Verify QuarterlyResults.from_dict(to_dict()) survives json serialization."""
+        original = QuarterlyResults(
+            currency="INR",
+            quarters=[
+                QuarterlyResult(
+                    period_end="2026-06-30",
+                    total_revenue=3.09e12,
+                    operating_income=3.24e11,
+                    net_income=2.09e11,
+                    ebitda=3.89e11,
+                    diluted_eps=15.48,
+                    basic_eps=15.48,
+                ),
+                QuarterlyResult(
+                    period_end="2026-03-31",
+                    total_revenue=2.94e12,
+                    net_income=1.697e11,
+                ),
+            ],
+        )
+        # Serialize to dict -> JSON -> dict -> from_dict
+        json_str = json.dumps(original.to_dict())
+        loaded = json.loads(json_str)
+        restored = QuarterlyResults.from_dict(loaded)
+
+        self.assertEqual(restored.currency, original.currency)
+        self.assertEqual(len(restored.quarters), len(original.quarters))
+        for orig_q, rest_q in zip(original.quarters, restored.quarters):
+            self.assertEqual(rest_q.period_end, orig_q.period_end)
+            self.assertEqual(rest_q.total_revenue, orig_q.total_revenue)
+            self.assertEqual(rest_q.operating_income, orig_q.operating_income)
+            self.assertEqual(rest_q.net_income, orig_q.net_income)
+            self.assertEqual(rest_q.ebitda, orig_q.ebitda)
+            self.assertEqual(rest_q.diluted_eps, orig_q.diluted_eps)
+            self.assertEqual(rest_q.basic_eps, orig_q.basic_eps)
+
 
 class DividendHistoryTests(unittest.TestCase):
     """Exercises fetch_dividend_history with mocked yfinance."""
+
+    def setUp(self) -> None:
+        # Disable disk caching so unit tests don't pollute the live cache/ directory
+        self._cache_patcher = mock.patch.object(stock, "CACHE_ENABLED", False)
+        self._cache_patcher.start()
+        self.addCleanup(self._cache_patcher.stop)
 
     def test_populates_payments_from_series(self) -> None:
         dividends = make_dividends([
@@ -130,6 +187,12 @@ class DividendHistoryTests(unittest.TestCase):
 
 class HistoricalPricesTests(unittest.TestCase):
     """Exercises fetch_historical_prices with mocked yfinance."""
+
+    def setUp(self) -> None:
+        # Disable disk caching so unit tests don't pollute the live cache/ directory
+        self._cache_patcher = mock.patch.object(stock, "CACHE_ENABLED", False)
+        self._cache_patcher.start()
+        self.addCleanup(self._cache_patcher.stop)
 
     def test_populates_closes_from_history(self) -> None:
         history_df = make_history([

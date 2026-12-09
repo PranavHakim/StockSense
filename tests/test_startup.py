@@ -27,7 +27,7 @@ class StartupProbeTest(unittest.TestCase):
                 main.console, "input", lambda *a, **k: ""
             ):
             # If startup fails before the main-menu loop main() raises.
-            main.main()
+            main.main([])
 
         # Reaching here means the splash rendered, ENTER was pressed, the
         # main menu rendered, and the exit path ran.

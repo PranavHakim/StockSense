@@ -20,6 +20,12 @@ from tests.helpers import make_multi_download
 class MarketDataSmokeTests(unittest.TestCase):
     """Exercises the market fetch functions with mocked yfinance.download."""
 
+    def setUp(self) -> None:
+        # Disable disk caching so unit tests don't pollute the live cache/ directory
+        self._cache_patcher = mock.patch.object(market, "CACHE_ENABLED", False)
+        self._cache_patcher.start()
+        self.addCleanup(self._cache_patcher.stop)
+
     def test_market_overview_returns_indices(self) -> None:
         df = make_multi_download({
             "^NSEI": [24000.0, 24100.0],

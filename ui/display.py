@@ -6,6 +6,8 @@ import random
 from collections.abc import Iterable
 from datetime import datetime, time, timedelta, timezone
 
+from decimal import Decimal
+
 from rich.align import Align
 from rich.console import Console
 from rich.panel import Panel
@@ -18,6 +20,7 @@ from core.metadata import APP_VERSION
 from api.news import NewsArticle
 from core.search import ListedCompany
 from core.watchlist import WatchlistEntry
+from core.portfolio import Holding, Portfolio, Transaction, TransactionType, HoldingStatus
 from api.stock import (
     DividendHistory,
     HistoricalPrices,
@@ -298,7 +301,11 @@ def show_main_menu() -> None:
         "[bold bright_yellow][10][/bold bright_yellow]",
         "Watchlist",
     )
-    table.add_row("[bold bright_yellow][11][/bold bright_yellow]", "Exit")
+    table.add_row(
+        "[bold bright_yellow][11][/bold bright_yellow]",
+        "Portfolio Management",
+    )
+    table.add_row("[bold bright_yellow][12][/bold bright_yellow]", "Exit")
     console.print(
         _responsive_panel(
             Align.center(table),
@@ -312,7 +319,7 @@ def ask_menu_choice() -> int:
     """Ask the user for a menu choice."""
     choice = IntPrompt.ask(
         "[bold bright_cyan]Select an option[/bold bright_cyan]",
-        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"],
+        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
     )
     labels = {
         1: "Search Stock",
@@ -325,7 +332,8 @@ def ask_menu_choice() -> int:
         8: "Commodities",
         9: "Currency Rates",
         10: "Watchlist",
-        11: "Exit",
+        11: "Portfolio Management",
+        12: "Exit",
     }
     return choice
 
@@ -1360,3 +1368,429 @@ def _style_relative_time(relative_time: str) -> str:
     if "month" in relative_time:
         return f"[bright_blue]{relative_time}[/bright_blue]"
     return f"[bright_black]{relative_time}[/bright_black]"
+
+
+def _format_decimal(value: Decimal | None, places: int = 2) -> str:
+    """Format a Decimal with specified decimal places."""
+    if value is None:
+        return "N/A"
+    return f"{value:.{places}f}"
+
+
+def _format_pnl(value: Decimal | None) -> str:
+    """Format P&L with color based on sign."""
+    if value is None:
+        return "N/A"
+    if value >= 0:
+        return f"[green]+{value:.2f}[/green]"
+    return f"[red]{value:.2f}[/red]"
+
+
+def _format_pnl_percent(value: Decimal | None) -> str:
+    """Format P&L percentage with color."""
+    if value is None:
+        return "N/A"
+    if value >= 0:
+        return f"[green]+{value:.2f}%[/green]"
+    return f"[red]{value:.2f}%[/red]"
+
+
+def show_portfolio(portfolio: Portfolio, include_closed: bool = False) -> None:
+    """Display portfolio overview with all holdings."""
+    active_holdings = portfolio.active_holdings
+    closed_holdings = portfolio.closed_holdings if include_closed else []
+
+    # Summary panel
+    summary = Table.grid(padding=(0, 2))
+    summary.add_column(style="bold bright_cyan", justify="right", no_wrap=True)
+    summary.add_column(style="bright_white")
+    summary.add_row("Portfolio", portfolio.name)
+    summary.add_row("Holdings", f"{len(active_holdings)} active" + (f", {len(closed_holdings)} closed" if closed_holdings else ""))
+    summary.add_row("Total Invested", format_large_number(portfolio.total_invested))
+    
+    if portfolio.total_current_value is not None:
+        summary.add_row("Current Value", format_large_number(portfolio.total_current_value))
+        summary.add_row("Unrealized P&L", _format_pnl(portfolio.total_unrealized_pnl))
+        summary.add_row("Total P&L", _format_pnl(portfolio.total_pnl))
+        summary.add_row("Overall Return", _format_pnl_percent(portfolio.overall_pnl_percentage))
+    else:
+        summary.add_row("Current Value", "[yellow]No live prices[/yellow]")
+    
+    summary.add_row("Realized P&L", _format_pnl(portfolio.total_realized_pnl))
+    summary.add_row("Currency", portfolio.currency)
+
+    console.print(
+        _responsive_panel(
+            summary,
+            title="Portfolio Overview",
+            border_style="bright_cyan",
+            padding=(1, 2),
+        )
+    )
+
+    if not active_holdings:
+        console.print(
+            _responsive_panel(
+                "[dim]No active holdings in this portfolio.[/dim]\n"
+                "Add transactions from the portfolio menu to get started.",
+                title="Holdings",
+                border_style="green",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    # Holdings table
+    table = Table(
+        title="Active Holdings",
+        title_style="bold bright_white",
+        show_lines=True,
+    )
+    table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
+    table.add_column("Company", style="white", no_wrap=True)
+    table.add_column("Ticker", style="bright_cyan", no_wrap=True)
+    table.add_column("Qty", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Avg Cost", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Invested", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Current", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Unrealized", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Realized", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Total P&L", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Status", style="bright_white", no_wrap=True)
+
+    for index, holding in enumerate(active_holdings, start=1):
+        qty_str = _format_decimal(holding.quantity)
+        avg_cost_str = format_currency(holding.average_cost, portfolio.currency)
+        invested_str = format_large_number(holding.total_invested)
+        
+        if holding.current_value is not None:
+            current_str = format_large_number(holding.current_value)
+            unrealized_str = _format_pnl(holding.unrealized_pnl)
+            total_pnl_str = _format_pnl(holding.total_pnl)
+        else:
+            current_str = "[yellow]N/A[/yellow]"
+            unrealized_str = "[yellow]N/A[/yellow]"
+            total_pnl_str = _format_pnl(holding.realized_pnl)
+        
+        realized_str = _format_pnl(holding.realized_pnl)
+        
+        status_style = {
+            HoldingStatus.ACTIVE: "green",
+            HoldingStatus.PARTIAL: "yellow",
+            HoldingStatus.CLOSED: "red",
+        }.get(holding.status, "white")
+        status_str = f"[{status_style}]{holding.status.value}[/{status_style}]"
+
+        table.add_row(
+            str(index),
+            holding.company_name[:30],
+            holding.ticker,
+            qty_str,
+            avg_cost_str,
+            invested_str,
+            current_str,
+            unrealized_str,
+            realized_str,
+            total_pnl_str,
+            status_str,
+        )
+
+    console.print(_responsive_panel(table, border_style="green", padding=(1, 2)))
+
+    if include_closed and closed_holdings:
+        _show_closed_holdings(closed_holdings, portfolio.currency)
+
+
+def _show_closed_holdings(holdings: list[Holding], currency: str) -> None:
+    """Display closed holdings table."""
+    table = Table(
+        title="Closed Holdings",
+        title_style="bold bright_white",
+        show_lines=True,
+    )
+    table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
+    table.add_column("Company", style="white", no_wrap=True)
+    table.add_column("Ticker", style="bright_cyan", no_wrap=True)
+    table.add_column("Realized P&L", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Closed", style="bright_black", no_wrap=True)
+
+    for index, holding in enumerate(holdings, start=1):
+        table.add_row(
+            str(index),
+            holding.company_name[:30],
+            holding.ticker,
+            _format_pnl(holding.realized_pnl),
+            holding.last_transaction_date.strftime("%d %b %Y"),
+        )
+
+    console.print(_responsive_panel(table, border_style="bright_black", padding=(1, 2)))
+
+
+def show_portfolio_menu() -> None:
+    """Display the portfolio management menu."""
+    table = Table(show_header=False, box=None, padding=(0, 3))
+    table.add_column("Option", style="bold yellow", justify="right", no_wrap=True)
+    table.add_column("Action", style="white")
+    table.add_row("[bold bright_yellow][1][/bold bright_yellow]", "View Portfolio")
+    table.add_row("[bold bright_yellow][2][/bold bright_yellow]", "Add Transaction")
+    table.add_row("[bold bright_yellow][3][/bold bright_yellow]", "Update Prices")
+    table.add_row("[bold bright_yellow][4][/bold bright_yellow]", "View Transactions")
+    table.add_row("[bold bright_yellow][5][/bold bright_yellow]", "Export Portfolio")
+    table.add_row("[bold bright_yellow][6][/bold bright_yellow]", "Portfolio Settings")
+    table.add_row("[bold bright_yellow][7][/bold bright_yellow]", "Back to Main Menu")
+    console.print(
+        _responsive_panel(
+            Align.center(table),
+            title="Portfolio Management",
+            border_style="bright_magenta",
+        )
+    )
+
+
+def ask_portfolio_menu_choice() -> int:
+    """Ask the user for a portfolio menu choice."""
+    choice = IntPrompt.ask(
+        "[bold bright_cyan]Select an option[/bold bright_cyan]",
+        choices=["1", "2", "3", "4", "5", "6", "7"],
+    )
+    return choice
+
+
+def ask_transaction_type() -> TransactionType:
+    """Ask the user for transaction type."""
+    console.print(
+        _responsive_panel(
+            "[1] BUY\n[2] SELL\n[3] DIVIDEND",
+            title="Transaction Type",
+            border_style="bright_blue",
+        )
+    )
+    choice = IntPrompt.ask(
+        "[bold bright_cyan]Select type[/bold bright_cyan]",
+        choices=["1", "2", "3"],
+    )
+    return {1: TransactionType.BUY, 2: TransactionType.SELL, 3: TransactionType.DIVIDEND}[choice]
+
+
+def ask_transaction_details(transaction_type: TransactionType) -> dict:
+    """Ask for transaction details based on type."""
+    console.clear()
+    console.rule(f"[bold cyan]Add {transaction_type.value} Transaction")
+    
+    ticker = Prompt.ask("Ticker symbol (e.g., RELIANCE)").strip().upper()
+    exchange = Prompt.ask("Exchange", choices=["NSE", "BSE"], default="NSE").upper()
+    company_name = Prompt.ask("Company name (optional)").strip() or ticker
+    
+    quantity_str = Prompt.ask("Quantity").strip()
+    try:
+        quantity = Decimal(quantity_str)
+    except:
+        show_error("Invalid quantity")
+        return {}
+    
+    price_str = Prompt.ask("Price per share").strip()
+    try:
+        price_per_share = Decimal(price_str)
+    except:
+        show_error("Invalid price")
+        return {}
+    
+    fees_str = Prompt.ask("Fees (brokerage, etc.)", default="0").strip()
+    try:
+        fees = Decimal(fees_str)
+    except:
+        fees = Decimal('0')
+    
+    taxes_str = Prompt.ask("Taxes (STT, stamp duty, etc.)", default="0").strip()
+    try:
+        taxes = Decimal(taxes_str)
+    except:
+        taxes = Decimal('0')
+    
+    date_str = Prompt.ask(
+        "Date (YYYY-MM-DD) or press Enter for today",
+        default=""
+    ).strip()
+    if date_str:
+        try:
+            date = datetime.fromisoformat(date_str).replace(tzinfo=timezone.utc)
+        except:
+            show_warning("Invalid date format, using today")
+            date = datetime.now(timezone.utc)
+    else:
+        date = datetime.now(timezone.utc)
+    
+    notes = Prompt.ask("Notes (optional)").strip()
+    
+    return {
+        "ticker": ticker,
+        "exchange": exchange,
+        "company_name": company_name,
+        "quantity": quantity,
+        "price_per_share": price_per_share,
+        "fees": fees,
+        "taxes": taxes,
+        "date": date,
+        "notes": notes,
+        "transaction_type": transaction_type,
+    }
+
+
+def show_transaction_added(transaction: Transaction) -> None:
+    """Show confirmation that transaction was added."""
+    console.print(f"[green]Transaction added:[/green] {transaction.transaction_type.value} "
+                  f"{transaction.quantity} {transaction.ticker} @ {transaction.price_per_share}")
+
+
+def show_holding_transactions(holding: Holding) -> None:
+    """Display all transactions for a holding."""
+    if not holding.transactions:
+        console.print(
+            _responsive_panel(
+                "[dim]No transactions recorded for this holding.[/dim]",
+                title="Transaction History",
+                border_style="yellow",
+                padding=(1, 2),
+            )
+        )
+        return
+
+    table = Table(
+        title=f"Transactions: {holding.company_name} ({holding.ticker})",
+        title_style="bold bright_white",
+        show_lines=True,
+    )
+    table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
+    table.add_column("Date", style="bright_black", no_wrap=True)
+    table.add_column("Type", style="bright_cyan", no_wrap=True)
+    table.add_column("Qty", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Price", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Fees", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Taxes", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Total", style="bright_white", justify="right", no_wrap=True)
+    table.add_column("Notes", style="bright_black")
+
+    for index, txn in enumerate(holding.transactions, start=1):
+        type_color = {
+            TransactionType.BUY: "green",
+            TransactionType.SELL: "red",
+            TransactionType.DIVIDEND: "yellow",
+        }.get(txn.transaction_type, "white")
+        
+        table.add_row(
+            str(index),
+            txn.date.strftime("%d %b %Y"),
+            f"[{type_color}]{txn.transaction_type.value}[/{type_color}]",
+            _format_decimal(txn.quantity),
+            format_currency(txn.price_per_share, "INR"),
+            format_currency(txn.fees, "INR"),
+            format_currency(txn.taxes, "INR"),
+            format_currency(txn.total_amount, "INR"),
+            txn.notes[:30] if txn.notes else "",
+        )
+
+    console.print(_responsive_panel(table, border_style="cyan", padding=(1, 2)))
+
+
+def show_portfolio_exported(path: str) -> None:
+    """Show portfolio export confirmation."""
+    console.print(f"[green]Portfolio exported to:[/green] {path}")
+
+
+def show_enhanced_news(articles: list) -> None:
+    """Display enhanced news articles with intelligence metadata."""
+    if not articles:
+        console.print(
+            _responsive_panel(
+                "No enhanced news articles found.",
+                border_style="yellow",
+            )
+        )
+        return
+
+    table = Table(
+        title=f"Enhanced News ({len(articles)})",
+        title_style="bold bright_white",
+        show_lines=True,
+    )
+    table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
+    table.add_column("Sentiment", style="white", no_wrap=True)
+    table.add_column("Category", style="bright_cyan", no_wrap=True)
+    table.add_column("Relevance", style="green", justify="right", no_wrap=True)
+    table.add_column("When", no_wrap=True)
+    table.add_column("Source", style="cyan", no_wrap=True)
+    table.add_column("Headline", style="white")
+
+    from api.news_intelligence import NewsSentiment, NewsCategory
+    sentiment_colors = {
+        NewsSentiment.POSITIVE: "green",
+        NewsSentiment.NEGATIVE: "red",
+        NewsSentiment.NEUTRAL: "yellow",
+    }
+
+    for index, article in enumerate(articles, start=1):
+        headline = article.headline
+        if len(headline) > 70:
+            headline = headline[:67] + "..."
+        
+        sent_color = sentiment_colors.get(article.sentiment, "white")
+        sentiment_str = f"[{sent_color}]{article.sentiment.value.upper()}[/{sent_color}]"
+        category_str = f"[{article.category.value}]"
+        relevance_str = f"{article.relevance_score:.0%}"
+        
+        table.add_row(
+            str(index),
+            sentiment_str,
+            category_str,
+            relevance_str,
+            article.relative_time,
+            article.source,
+            headline,
+        )
+
+    console.print(_responsive_panel(table, border_style="magenta"))
+
+
+def show_news_summary_stats(stats: dict) -> None:
+    """Display news intelligence summary statistics."""
+    if not stats:
+        return
+
+    table = Table(title="News Intelligence Summary", title_style="bold bright_white", show_lines=False)
+    table.add_column("Metric", style="bold bright_cyan", no_wrap=True)
+    table.add_column("Value", style="bright_white")
+
+    table.add_row("Total Articles", str(stats.get('total', 0)))
+    table.add_row("Average Relevance", f"{stats.get('avg_relevance', 0):.0%}")
+
+    # Categories
+    categories = stats.get('categories', {})
+    if categories:
+        cat_str = ", ".join(f"{k}: {v}" for k, v in list(categories.items())[:5])
+        table.add_row("Top Categories", cat_str)
+
+    # Sentiments
+    sentiments = stats.get('sentiments', {})
+    if sentiments:
+        sent_parts = []
+        for sent in ['positive', 'negative', 'neutral']:
+            if sent in sentiments:
+                color = {'positive': 'green', 'negative': 'red', 'neutral': 'yellow'}[sent]
+                sent_parts.append(f"[{color}]{sent}: {sentiments[sent]}[/{color}]")
+        table.add_row("Sentiment Breakdown", "  ".join(sent_parts))
+
+    # Top sectors
+    sectors = stats.get('top_sectors', {})
+    if sectors:
+        sector_str = ", ".join(f"{k}: {v}" for k, v in list(sectors.items())[:5])
+        table.add_row("Top Sectors", sector_str)
+
+    # Top sources
+    sources = stats.get('top_sources', {})
+    if sources:
+        source_str = ", ".join(f"{k}: {v}" for k, v in list(sources.items())[:5])
+        table.add_row("Top Sources", source_str)
+
+    console.print(_responsive_panel(table, border_style="bright_magenta", padding=(1, 2)))
+    console.print("\n[bright_black]Press Enter to continue...[/bright_black]")
+    console.input()
