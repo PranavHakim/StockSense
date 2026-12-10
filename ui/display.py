@@ -2071,3 +2071,98 @@ def display_screener_results(results: list, criteria) -> None:
     console.print(table)
     console.print("\n[bright_black]Press Enter to continue...[/bright_black]")
     console.input()
+
+
+def display_multi_year_fundamentals(report) -> None:
+    """Display multi-year financial statements, ratios, strengths, and red flags."""
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich import box
+
+    def _fmt_num(val, suffix: str = "", scale: float = 1.0) -> str:
+        if val is None:
+            return "[dim]N/A[/dim]"
+        v = val / scale
+        return f"{v:,.2f}{suffix}"
+
+    def _fmt_amt(val) -> str:
+        if val is None:
+            return "[dim]N/A[/dim]"
+        abs_v = abs(val)
+        sign = "-" if val < 0 else ""
+        if abs_v >= 1e7:
+            return f"{sign}{abs_v / 1e7:,.2f} Cr"
+        if abs_v >= 1e5:
+            return f"{sign}{abs_v / 1e5:,.2f} L"
+        return f"{val:,.0f}"
+
+    console.print(
+        Panel(
+            f"[bold cyan]Multi-Year Financial Statements & Ratios — {report.ticker}[/bold cyan]",
+            box=box.ROUNDED,
+        )
+    )
+
+    # 1. Annual Statements Table
+    periods = getattr(report, "periods", []) or []
+    if periods:
+        stmt_table = Table(title="Annual Financial Trajectory", box=box.SIMPLE_HEAVY, show_lines=False)
+        stmt_table.add_column("Metric", style="bold")
+        for p in periods:
+            stmt_table.add_column(str(getattr(p, "fiscal_year", "")), justify="right")
+
+        rows = [
+            ("Revenue", "revenue"),
+            ("Operating Income", "operating_income"),
+            ("Net Income", "net_income"),
+            ("Operating Cash Flow", "operating_cash_flow"),
+            ("Free Cash Flow", "free_cash_flow"),
+            ("Total Debt", "total_debt"),
+            ("Stockholders Equity", "stockholders_equity"),
+        ]
+        for label, attr in rows:
+            stmt_table.add_row(label, *[_fmt_amt(getattr(p, attr, None)) for p in periods])
+        stmt_table.add_row("EPS", *[_fmt_num(getattr(p, "eps", None)) for p in periods])
+        console.print(stmt_table)
+
+    # 2. Key Ratios & CAGR Table
+    ratio_table = Table(title="Growth, Efficiency, Cash Flow & Solvency", box=box.SIMPLE_HEAVY)
+    ratio_table.add_column("Pillar", style="cyan")
+    ratio_table.add_column("Metric", style="bold")
+    ratio_table.add_column("Value", justify="right")
+
+    metrics = [
+        ("Growth", "3Y Revenue CAGR", _fmt_num(getattr(report, "revenue_cagr_3y", None), "%")),
+        ("Growth", "3Y Net Income CAGR", _fmt_num(getattr(report, "net_income_cagr_3y", None), "%")),
+        ("Growth", "3Y Operating Profit CAGR", _fmt_num(getattr(report, "operating_profit_cagr_3y", None), "%")),
+        ("Growth", "EPS YoY Growth", _fmt_num(getattr(report, "eps_yoy_growth", None), "%")),
+        ("Profitability", "Gross Margin", _fmt_num(getattr(report, "gross_margin", None), "%")),
+        ("Profitability", "Operating Margin", _fmt_num(getattr(report, "operating_margin", None), "%")),
+        ("Profitability", "Net Margin", _fmt_num(getattr(report, "net_margin", None), "%")),
+        ("Efficiency", "ROE", _fmt_num(getattr(report, "roe", None), "%")),
+        ("Efficiency", "ROCE", _fmt_num(getattr(report, "roce", None), "%")),
+        ("Cash Flow", "Latest Free Cash Flow", _fmt_amt(getattr(report, "latest_fcf", None))),
+        ("Cash Flow", "FCF Margin", _fmt_num(getattr(report, "fcf_margin", None), "%")),
+        ("Cash Flow", "Cash Conversion (OCF/NI)", _fmt_num(getattr(report, "cash_conversion_ratio", None), "x")),
+        ("Solvency", "Debt / Equity", _fmt_num(getattr(report, "debt_to_equity", None), "x")),
+        ("Solvency", "Interest Coverage", _fmt_num(getattr(report, "interest_coverage", None), "x")),
+        ("Solvency", "Current Ratio", _fmt_num(getattr(report, "current_ratio", None), "x")),
+        ("Solvency", "Net Debt / EBITDA", _fmt_num(getattr(report, "net_debt_to_ebitda", None), "x")),
+        ("Dividends", "Dividend Payout Ratio", _fmt_num(getattr(report, "dividend_payout_ratio", None), "%")),
+        ("Dividends", "Consecutive Dividend Years", str(getattr(report, "consecutive_dividend_years", 0))),
+    ]
+    for pillar, name, val in metrics:
+        ratio_table.add_row(pillar, name, val)
+    console.print(ratio_table)
+
+    # 3. Strengths & Red Flags
+    strengths = getattr(report, "strengths", []) or []
+    red_flags = getattr(report, "red_flags", []) or []
+    if strengths:
+        console.print("[bold green]Strengths:[/bold green]")
+        for s in strengths:
+            console.print(f"  [green]•[/green] {s}")
+    if red_flags:
+        console.print("[bold red]Red Flags:[/bold red]")
+        for rf in red_flags:
+            console.print(f"  [red]•[/red] {rf}")

@@ -35,6 +35,10 @@ from api.analytics import (
     calculate_beta,
     analyze_portfolio_risk,
 )
+from api.fundamentals import (
+    MultiYearFundamentals,
+    extract_multi_year_fundamentals,
+)
 from api.market import (
     Commodity,
     CurrencyRate,
@@ -534,7 +538,7 @@ class StockSenseService:
         price_per_share: float,
         fees: float = 0.0,
         taxes: float = 0.0,
-        date: datetime | None = None,
+        date: Any | None = None,
         notes: str = "",
     ) -> Portfolio:
         """Record a new transaction and save portfolio.
@@ -937,6 +941,78 @@ class StockSenseService:
         if name in builtin_names:
             return False
         return remove_screener_preset(name)
+
+    # ============================================================
+    # Multi-Year Fundamentals
+    # ============================================================
+    def get_fundamental_report(self, ticker: str) -> MultiYearFundamentals:
+        """Fetch multi-year fundamental report for a stock.
+
+        Args:
+            ticker: Stock ticker symbol.
+
+        Returns:
+            MultiYearFundamentals with up to 4 years of data and computed ratios.
+        """
+        # Check cache first
+        cache_key = f"fundamentals:{ticker}"
+        if self._settings.cache_enabled:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                # Reconstruct from dict
+                return MultiYearFundamentals(**cached)
+
+        # Fetch and compute
+        report = extract_multi_year_fundamentals(ticker)
+
+        # Cache the result
+        if self._settings.cache_enabled:
+            # Convert to dict for caching
+            cache_data = {
+                "ticker": report.ticker,
+                "periods": [
+                    {
+                        "fiscal_year": p.fiscal_year,
+                        "revenue": p.revenue,
+                        "operating_income": p.operating_income,
+                        "net_income": p.net_income,
+                        "eps": p.eps,
+                        "total_assets": p.total_assets,
+                        "current_assets": p.current_assets,
+                        "current_liabilities": p.current_liabilities,
+                        "total_debt": p.total_debt,
+                        "stockholders_equity": p.stockholders_equity,
+                        "operating_cash_flow": p.operating_cash_flow,
+                        "capex": p.capex,
+                        "free_cash_flow": p.free_cash_flow,
+                        "dividends_paid": p.dividends_paid,
+                    }
+                    for p in report.periods
+                ],
+                "revenue_cagr_3y": report.revenue_cagr_3y,
+                "net_income_cagr_3y": report.net_income_cagr_3y,
+                "operating_profit_cagr_3y": report.operating_profit_cagr_3y,
+                "eps_yoy_growth": report.eps_yoy_growth,
+                "gross_margin": report.gross_margin,
+                "operating_margin": report.operating_margin,
+                "net_margin": report.net_margin,
+                "roe": report.roe,
+                "roce": report.roce,
+                "latest_fcf": report.latest_fcf,
+                "fcf_margin": report.fcf_margin,
+                "cash_conversion_ratio": report.cash_conversion_ratio,
+                "debt_to_equity": report.debt_to_equity,
+                "interest_coverage": report.interest_coverage,
+                "current_ratio": report.current_ratio,
+                "net_debt_to_ebitda": report.net_debt_to_ebitda,
+                "dividend_payout_ratio": report.dividend_payout_ratio,
+                "consecutive_dividend_years": report.consecutive_dividend_years,
+                "red_flags": report.red_flags,
+                "strengths": report.strengths,
+            }
+            self._cache.set(cache_key, cache_data)
+
+        return report
 
 
 _default_service: StockSenseService | None = None

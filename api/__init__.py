@@ -28,6 +28,12 @@ _EXPORTS = {
     "calculate_max_drawdown": "api.analytics",
     "calculate_sector_exposure": "api.analytics",
     "analyze_portfolio_risk": "api.analytics",
+    # Fundamentals - Multi-Year
+    "AnnualFinancialPeriod": "api.fundamentals",
+    "MultiYearFundamentals": "api.fundamentals",
+    "extract_multi_year_fundamentals": "api.fundamentals",
+    "enrich_financial_ratios": "api.fundamentals",
+    "get_fundamental_report": "api.fundamentals",
     # Market
     "Commodity": "api.market",
     "CurrencyRate": "api.market",

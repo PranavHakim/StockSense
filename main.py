@@ -62,6 +62,7 @@ from ui.display import (
     show_news_summary_stats,
     display_technical_analysis,
     display_screener_results,
+    display_multi_year_fundamentals,
 )
 from export import export_result_to_excel
 from api.market import MarketIndex, fetch_commodities, fetch_currency_rates, fetch_global_indices, fetch_market_movers, fetch_market_overview
@@ -539,19 +540,20 @@ def company_menu(stock: StockInfo, state: SessionState) -> None:
             "[10] Historical Chart",
             "[11] Latest News",
             "[12] Technical Analysis",
+            "[13] Multi-Year Statements & Ratios",
         ]
         
         if _AI_AVAILABLE:
-            menu_lines.append("[13] AI Research Summary")
-            menu_lines.append("[14] AI News Summary")
+            menu_lines.append("[14] AI Research Summary")
+            menu_lines.append("[15] AI News Summary")
+            export_num = 16
+            watchlist_num = 17
+            back_num = 18
+        else:
+            menu_lines.append("[14] Enhanced News")
             export_num = 15
             watchlist_num = 16
             back_num = 17
-        else:
-            menu_lines.append("[13] Enhanced News")
-            export_num = 14
-            watchlist_num = 15
-            back_num = 16
             
         menu_lines.append(f"[{export_num}] Export Report")
         menu_lines.append(f"[{watchlist_num}] {toggle_label}")
@@ -560,11 +562,11 @@ def company_menu(stock: StockInfo, state: SessionState) -> None:
         console.print("\n".join(menu_lines))
 
         # Build valid choices
-        base_choices = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+        base_choices = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"]
         if _AI_AVAILABLE:
-            choices = base_choices + ["13", "14", str(export_num), str(watchlist_num), str(back_num)]
+            choices = base_choices + ["14", "15", str(export_num), str(watchlist_num), str(back_num)]
         else:
-            choices = base_choices + ["13", str(export_num), str(watchlist_num), str(back_num)]
+            choices = base_choices + ["14", str(export_num), str(watchlist_num), str(back_num)]
 
         choice = Prompt.ask(
             "Select option",
@@ -623,7 +625,11 @@ def company_menu(stock: StockInfo, state: SessionState) -> None:
             handle_technical_analysis(stock, state)
             console.input("\nPress Enter to return...")
 
-        elif choice == "13" and not _AI_AVAILABLE:
+        elif choice == "13":
+            handle_multi_year_fundamentals(stock, state)
+            console.input("\nPress Enter to return...")
+
+        elif choice == "14" and not _AI_AVAILABLE:
             handle_enhanced_news(stock, state)
             console.input("\nPress Enter to return...")
 
@@ -1008,6 +1014,29 @@ def handle_shareholding_pattern(stock: StockInfo) -> None:
         return
 
     show_shareholding_pattern(pattern)
+
+
+def handle_multi_year_fundamentals(stock: StockInfo, state: SessionState) -> None:
+    """Fetch and display multi-year fundamental statements & ratios."""
+    console.clear()
+    try:
+        with console.status(
+            build_loading_message("Fetching multi-year fundamentals..."),
+            spinner="dots",
+        ):
+            from core.app_service import get_service
+            service = get_service()
+            report = service.get_fundamental_report(stock.ticker)
+    except Exception as exc:
+        logging.exception("Multi-year fundamentals failed.")
+        show_error(f"Could not fetch multi-year fundamentals: {exc}")
+        return
+
+    if not report or not report.periods:
+        show_warning("No fundamental data available for this company.")
+        return
+
+    display_multi_year_fundamentals(report)
 
 
 def handle_enhanced_news(stock: StockInfo, state: SessionState) -> None:
