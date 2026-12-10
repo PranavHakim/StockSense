@@ -2577,7 +2577,9 @@ def handle_ticker_comparison(state: SessionState, search_engine: CompanySearchEn
     raw = console.input("[bold]Enter 2-6 tickers comma-separated (e.g. RELIANCE.NS, TCS.NS, INFY.NS or AAPL, MSFT): [/bold]").strip()
     if not raw:
         return
-    tickers = [item.strip().upper() for item in raw.split(",") if item.strip()]
+    from core.search_resolver import resolve_ticker_list
+    resolved_items = resolve_ticker_list(raw, engine=search_engine)
+    tickers = [item.yahoo_ticker for item in resolved_items]
     if not 2 <= len(tickers) <= 6:
         show_error("Please enter between 2 and 6 tickers.")
         console.input("\nPress Enter to continue...")

@@ -26,7 +26,16 @@ from core.app_service import StockSenseService
 from core.settings import Settings
 from gui.theme import apply_theme
 from gui.assets import window_icon, splash_pixmap, get_header_pixmap
-from gui.views import MarketView, ResearchView, PortfolioView, NewsView, ScreenerView
+from gui.views import (
+    MarketView,
+    ResearchView,
+    PortfolioView,
+    NewsView,
+    ScreenerView,
+    BacktesterView,
+    FundamentalsView,
+    ComparatorView,
+)
 from gui.workers import ServiceWorker
 
 
@@ -72,6 +81,9 @@ class StockSenseWindow(QMainWindow):
         self.portfolio_view = PortfolioView(self.service, self.thread_pool)
         self.news_view = NewsView(self.service, self.thread_pool)
         self.screener_view = ScreenerView(self.service, self.thread_pool)
+        self.backtester_view = BacktesterView(self.service, self.thread_pool)
+        self.fundamentals_view = FundamentalsView(self.service, self.thread_pool)
+        self.comparator_view = ComparatorView(self.service, self.thread_pool)
 
         # Connect watchlist change signal
         self.research_view.watchlist_changed.connect(self.market_view._load_watchlist)
@@ -83,7 +95,10 @@ class StockSenseWindow(QMainWindow):
         self.content_stack.addWidget(self.research_view)    # index 1
         self.content_stack.addWidget(self.portfolio_view)   # index 2
         self.content_stack.addWidget(self.news_view)        # index 3
-        self.content_stack.addWidget(self.screener_view)    # index 4
+        self.content_stack.addWidget(self.screener_view)      # index 4
+        self.content_stack.addWidget(self.backtester_view)    # index 5
+        self.content_stack.addWidget(self.fundamentals_view)  # index 6
+        self.content_stack.addWidget(self.comparator_view)    # index 7
 
         # Set initial view
         self.sidebar.setCurrentRow(0)
@@ -162,6 +177,9 @@ class StockSenseWindow(QMainWindow):
             ("💼  Portfolio", 2),
             ("📰  News & AI Brief", 3),
             ("🔍  Stock Screener", 4),
+            ("⏱️  Strategy Backtester", 5),
+            ("📊  Multi-Year Fundamentals", 6),
+            ("⚖️  Compare Tickers", 7),
         ]
 
         for text, index in nav_items:

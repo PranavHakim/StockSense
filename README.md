@@ -211,3 +211,13 @@ StockSense is an educational tool. It does not provide financial advice,
 investment recommendations, or buy/sell signals. All data is sourced from
 public APIs and may be delayed or inaccurate. Verify independently before
 making any financial decisions.
+
+
+---
+
+## v1.0.0 Release Notes
+
+- **v0.7.0 — Historical Strategy Backtester:** SMA Crossover, RSI Mean Reversion, MACD Crossover, and Bollinger Bands strategies with CAGR, Sharpe, Max Drawdown, Win Rate, and equity-curve comparison.
+- **v0.8.0 — Multi-Year Fundamentals & Quality Signals:** Multi-year Income, Balance Sheet, and Cash Flow extraction with 3Y CAGR, ROE, ROCE, FCF Margin, Debt/Equity, and red-flag detection.
+- **v0.9.0 — Workspace, Comparison & SQLite:** Side-by-side 2–6 ticker comparison matrix with composite scoring, Windows desktop toast notifications, and SQLite persistence (`stocksense.db`) with TTL caching and automatic JSON migration.
+- **v1.0.0 — Full PySide6 GUI & Production Packaging:** Dedicated PySide6 Backtester, Fundamentals, and Multi-Ticker Comparison views with interactive charts, animated loading indicator, unified company/ticker search resolver across CLI and GUI, GitHub Actions CI, and standalone `StockSense.exe` build configuration.
