@@ -74,6 +74,12 @@ _EXPORTS = {
     "get_builtin_presets": "api.screener",
     "get_default_universe": "api.screener",
     "format_screener_result": "api.screener",
+    # Backtester
+    "StrategyType": "api.backtester",
+    "BacktestTrade": "api.backtester",
+    "EquityPoint": "api.backtester",
+    "BacktestResult": "api.backtester",
+    "run_backtest": "api.backtester",
 }
 
 __all__ = list(_EXPORTS.keys())

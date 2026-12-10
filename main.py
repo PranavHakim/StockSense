@@ -63,6 +63,7 @@ from ui.display import (
     display_technical_analysis,
     display_screener_results,
     display_multi_year_fundamentals,
+    display_backtest_result,
 )
 from export import export_result_to_excel
 from api.market import MarketIndex, fetch_commodities, fetch_currency_rates, fetch_global_indices, fetch_market_movers, fetch_market_overview
@@ -350,11 +351,14 @@ def main(argv: list[str] | None = None) -> None:
                 handle_stock_screener(state)
 
             elif choice == 13:
+                handle_strategy_backtester(state, search_engine)
+
+            elif choice == 14:
                 show_exit_message()
                 time.sleep(1)
                 break
 
-            if choice not in (3, 4, 5, 12):
+            if choice not in (3, 4, 5, 12, 13):
                 show_footer()
                 console.input("\nPress Enter to continue...")
 
@@ -2446,6 +2450,112 @@ def handle_stock_screener(state: SessionState) -> None:
             console.input("\nPress Enter to continue...")
         
         elif choice == "6":
+            break
+
+
+# ============================================================
+# Strategy Backtester
+# ============================================================
+def handle_strategy_backtester(state: SessionState, search_engine: CompanySearchEngine) -> None:
+    """Handle the strategy backtester menu."""
+    from core.app_service import get_service
+    from api.backtester import StrategyType, run_backtest
+
+    service = get_service()
+    
+    while True:
+        console.clear()
+        console.print("[bold]Strategy Backtester[/bold]\n")
+        
+        console.print("[1] Run Backtest")
+        console.print("[2] Back to Main Menu\n")
+        
+        choice = Prompt.ask(
+            "[bold bright_cyan]Select an option[/bold bright_cyan]",
+            choices=["1", "2"],
+            default="1",
+        )
+        
+        if choice == "1":
+            # Select ticker
+            selected_exchange = {1: "NSE", 2: "BSE"}[ask_exchange()]
+            stock_query = ask_stock_name(search_engine.get_random_examples())
+
+            if not stock_query:
+                show_warning("Search cancelled because no stock was entered.")
+                continue
+
+            selected_company = select_company(
+                search_engine,
+                stock_query,
+                selected_exchange,
+            )
+            if selected_company is None:
+                continue
+
+            # Select strategy
+            console.clear()
+            console.print("[bold]Select Strategy:[/bold]\n")
+            strategy_options = [
+                ("1", StrategyType.SMA_CROSSOVER, "SMA Crossover (fast=20, slow=50)"),
+                ("2", StrategyType.RSI_MEAN_REVERSION, "RSI Mean Reversion (period=14, oversold=30, overbought=70)"),
+                ("3", StrategyType.MACD_CROSSOVER, "MACD Crossover (fast=12, slow=26, signal=9)"),
+                ("4", StrategyType.BOLLINGER_BANDS, "Bollinger Bands (period=20, std_dev=2.0)"),
+            ]
+            for key, _, desc in strategy_options:
+                console.print(f"[{key}] {desc}")
+            console.print()
+            
+            strat_choice = Prompt.ask(
+                "[bold bright_cyan]Select strategy[/bold bright_cyan]",
+                choices=[opt[0] for opt in strategy_options],
+                default="1",
+            )
+            strategy = next(opt[1] for opt in strategy_options if opt[0] == strat_choice)
+            
+            # Optional parameters
+            period = Prompt.ask(
+                "Period",
+                choices=["1mo", "3mo", "6mo", "1y", "2y", "5y"],
+                default="2y",
+            )
+            
+            initial_capital_str = Prompt.ask("Initial Capital (INR)", default="100000")
+            try:
+                initial_capital = float(initial_capital_str)
+            except ValueError:
+                initial_capital = 100000.0
+            
+            commission_str = Prompt.ask("Commission % (e.g., 0.001 for 0.1%)", default="0.001")
+            try:
+                commission_pct = float(commission_str)
+            except ValueError:
+                commission_pct = 0.001
+            
+            # Run backtest
+            console.clear()
+            try:
+                with console.status(
+                    build_loading_message("Running backtest..."),
+                    spinner="dots",
+                ):
+                    result = service.run_strategy_backtest(
+                        ticker=selected_company.yahoo_ticker,
+                        strategy=strategy,
+                        period=period,
+                        initial_capital=initial_capital,
+                        commission_pct=commission_pct,
+                    )
+            except Exception as exc:
+                logging.exception("Backtest failed.")
+                show_error(f"Backtest failed: {exc}")
+                console.input("\nPress Enter to continue...")
+                continue
+            
+            # Display results
+            display_backtest_result(result)
+        
+        elif choice == "2":
             break
 
 

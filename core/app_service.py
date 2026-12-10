@@ -76,6 +76,11 @@ from api.technicals import (
     analyze_technicals,
     analyze_multi_timeframe,
 )
+from api.backtester import (
+    StrategyType,
+    BacktestResult,
+    run_backtest,
+)
 from core.cache_manager import UnifiedCache, get_cache, invalidate_cache
 from core.portfolio import (
     Holding,
@@ -1013,6 +1018,40 @@ class StockSenseService:
             self._cache.set(cache_key, cache_data)
 
         return report
+
+    # ============================================================
+    # Strategy Backtester
+    # ============================================================
+    def run_strategy_backtest(
+        self,
+        ticker: str,
+        strategy: StrategyType,
+        period: str = "2y",
+        initial_capital: float = 100000.0,
+        commission_pct: float = 0.001,
+        params: dict | None = None,
+    ) -> BacktestResult:
+        """Run a historical strategy backtest.
+
+        Args:
+            ticker: Stock ticker symbol (e.g., "RELIANCE.NS").
+            strategy: StrategyType enum value.
+            period: yfinance period string (e.g., "1y", "2y", "5y").
+            initial_capital: Starting capital in currency units.
+            commission_pct: Commission percentage per trade.
+            params: Strategy-specific parameters (overrides defaults).
+
+        Returns:
+            BacktestResult with all metrics, trades, and equity curve.
+        """
+        return run_backtest(
+            ticker=ticker,
+            strategy=strategy,
+            period=period,
+            initial_capital=initial_capital,
+            commission_pct=commission_pct,
+            params=params,
+        )
 
 
 _default_service: StockSenseService | None = None

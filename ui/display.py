@@ -37,6 +37,12 @@ from api.technicals import (
     IndicatorReading,
     SupportResistanceLevel,
 )
+from api.backtester import (
+    StrategyType,
+    BacktestResult,
+    BacktestTrade,
+    EquityPoint,
+)
 from utils.utils import (
     format_currency,
     format_large_number,
@@ -317,7 +323,11 @@ def show_main_menu() -> None:
         "[bold bright_yellow][12][/bold bright_yellow]",
         "Stock Screener",
     )
-    table.add_row("[bold bright_yellow][13][/bold bright_yellow]", "Exit")
+    table.add_row(
+        "[bold bright_yellow][13][/bold bright_yellow]",
+        "Strategy Backtester",
+    )
+    table.add_row("[bold bright_yellow][14][/bold bright_yellow]", "Exit")
     console.print(
         _responsive_panel(
             Align.center(table),
@@ -331,7 +341,7 @@ def ask_menu_choice() -> int:
     """Ask the user for a menu choice."""
     choice = IntPrompt.ask(
         "[bold bright_cyan]Select an option[/bold bright_cyan]",
-        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"],
+        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"],
     )
     labels = {
         1: "Search Stock",
@@ -346,7 +356,8 @@ def ask_menu_choice() -> int:
         10: "Watchlist",
         11: "Portfolio Management",
         12: "Stock Screener",
-        13: "Exit",
+        13: "Strategy Backtester",
+        14: "Exit",
     }
     return choice
 
@@ -2166,3 +2177,99 @@ def display_multi_year_fundamentals(report) -> None:
         console.print("[bold red]Red Flags:[/bold red]")
         for rf in red_flags:
             console.print(f"  [red]•[/red] {rf}")
+
+
+def display_backtest_result(result: BacktestResult) -> None:
+    """Display backtest results with KPI table, benchmark comparison, and trades.
+
+    Args:
+        result: BacktestResult object from run_backtest.
+    """
+    console.clear()
+    
+    # Strategy name display
+    strategy_names = {
+        StrategyType.SMA_CROSSOVER: "SMA Crossover",
+        StrategyType.RSI_MEAN_REVERSION: "RSI Mean Reversion",
+        StrategyType.MACD_CROSSOVER: "MACD Crossover",
+        StrategyType.BOLLINGER_BANDS: "Bollinger Bands",
+    }
+    strategy_display = strategy_names.get(result.strategy, result.strategy.value)
+    
+    console.rule(f"[bold cyan]Backtest Results: {result.ticker} — {strategy_display}")
+    console.print(f"[bright_black]Period: {result.period} | Initial Capital: {format_currency(result.initial_capital, 'INR')}[/bright_black]")
+    console.print(f"[bright_black]Parameters: {result.params}[/bright_black]")
+    console.print()
+
+    # KPI Summary Table
+    kpi_table = Table(title="Key Performance Indicators", show_header=True, show_lines=True)
+    kpi_table.add_column("Metric", style="bold bright_cyan", no_wrap=True)
+    kpi_table.add_column("Strategy", justify="right", style="bright_white")
+    kpi_table.add_column("Benchmark (Buy & Hold)", justify="right", style="bright_black")
+    kpi_table.add_column("Alpha", justify="right", style="bold bright_yellow")
+
+    # Format helper
+    def fmt_pct(val: float) -> str:
+        color = "green" if val >= 0 else "red"
+        return f"[{color}]{val:+.2f}%[/{color}]"
+
+    def fmt_val(val: float) -> str:
+        return f"{val:.2f}"
+
+    kpi_table.add_row("Total Return", fmt_pct(result.total_return_pct), fmt_pct(result.benchmark_return_pct), fmt_pct(result.alpha_pct))
+    kpi_table.add_row("CAGR", fmt_pct(result.cagr_pct), "-", "-")
+    kpi_table.add_row("Sharpe Ratio", fmt_val(result.sharpe_ratio), "-", "-")
+    kpi_table.add_row("Max Drawdown", fmt_pct(-result.max_drawdown_pct), "-", "-")
+    kpi_table.add_row("Final Equity", format_currency(result.final_equity, 'INR'), format_currency(result.initial_capital * (1 + result.benchmark_return_pct / 100), 'INR'), "-")
+
+    console.print(kpi_table)
+    console.print()
+
+    # Trade Statistics Table
+    stats_table = Table(title="Trade Statistics", show_header=True, show_lines=True)
+    stats_table.add_column("Metric", style="bold bright_cyan", no_wrap=True)
+    stats_table.add_column("Value", justify="right", style="bright_white")
+
+    stats_table.add_row("Total Trades", str(result.total_trades))
+    stats_table.add_row("Win Rate", fmt_pct(result.win_rate_pct))
+    stats_table.add_row("Profit Factor", f"{result.profit_factor:.2f}" if result.profit_factor is not None else "N/A")
+    stats_table.add_row("Avg Trade Return", fmt_pct(result.avg_trade_return_pct))
+
+    console.print(stats_table)
+    console.print()
+
+    # Recent Trades Table
+    if result.trades:
+        trades_table = Table(title=f"Recent Trades (showing last 10 of {result.total_trades})", show_header=True, show_lines=True)
+        trades_table.add_column("#", style="bold yellow", justify="right", no_wrap=True)
+        trades_table.add_column("Entry Date", style="bright_white", no_wrap=True)
+        trades_table.add_column("Exit Date", style="bright_white", no_wrap=True)
+        trades_table.add_column("Entry Price", justify="right", style="bright_white")
+        trades_table.add_column("Exit Price", justify="right", style="bright_white")
+        trades_table.add_column("Shares", justify="right", style="bright_white")
+        trades_table.add_column("P&L", justify="right", style="bright_white")
+        trades_table.add_column("Return %", justify="right", style="bright_white")
+        trades_table.add_column("Days Held", justify="right", style="bright_white")
+
+        recent_trades = result.trades[-10:] if len(result.trades) > 10 else result.trades
+        for idx, trade in enumerate(recent_trades, start=max(1, len(result.trades) - 9)):
+            pnl_color = "green" if trade.pnl >= 0 else "red"
+            trades_table.add_row(
+                str(idx),
+                trade.entry_date,
+                trade.exit_date,
+                format_currency(trade.entry_price, 'INR'),
+                format_currency(trade.exit_price, 'INR'),
+                f"{trade.shares:.4f}",
+                f"[{pnl_color}]{format_currency(trade.pnl, 'INR')}[/{pnl_color}]",
+                f"[{pnl_color}]{trade.return_pct:+.2f}%[/{pnl_color}]",
+                str(trade.holding_days),
+            )
+
+        console.print(trades_table)
+    else:
+        console.print("[yellow]No trades executed during the backtest period.[/yellow]")
+
+    console.print()
+    console.print("[bright_black]Press Enter to continue...[/bright_black]")
+    console.input()
