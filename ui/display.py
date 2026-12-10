@@ -341,7 +341,7 @@ def ask_menu_choice() -> int:
     """Ask the user for a menu choice."""
     choice = IntPrompt.ask(
         "[bold bright_cyan]Select an option[/bold bright_cyan]",
-        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"],
+        choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"],
     )
     labels = {
         1: "Search Stock",
@@ -357,7 +357,8 @@ def ask_menu_choice() -> int:
         11: "Portfolio Management",
         12: "Stock Screener",
         13: "Strategy Backtester",
-        14: "Exit",
+        14: "Compare Tickers",
+        15: "Exit",
     }
     return choice
 
@@ -2272,4 +2273,59 @@ def display_backtest_result(result: BacktestResult) -> None:
 
     console.print()
     console.print("[bright_black]Press Enter to continue...[/bright_black]")
+    console.input()
+
+
+def display_ticker_comparison(report) -> None:
+    """Render a side-by-side multi-ticker comparison matrix with category leaders."""
+    console.clear()
+    show_header()
+    if not report or not getattr(report, "rows", None):
+        show_warning("No comparison data available.")
+        console.input("\n[bright_black]Press Enter to continue...[/bright_black]")
+        return
+
+    table = Table(
+        title=f"Multi-Ticker Comparison ({report.period.upper()})",
+        border_style="bright_cyan",
+        header_style="bold bright_white",
+    )
+    table.add_column("Metric", style="bold cyan", no_wrap=True)
+    for row in report.rows:
+        table.add_column(row.ticker, justify="right", style="bright_white")
+
+    metrics = [
+        ("Current Price", "current_price", lambda v: f"{v:,.2f}"),
+        ("1M Return", "return_1m", lambda v: f"{v:+.2f}%"),
+        ("3M Return", "return_3m", lambda v: f"{v:+.2f}%"),
+        ("1Y Return", "return_1y", lambda v: f"{v:+.2f}%"),
+        ("Volatility (Ann.)", "volatility", lambda v: f"{v:.2f}%"),
+        ("Sharpe Ratio", "sharpe_ratio", lambda v: f"{v:.2f}"),
+        ("Market Cap", "market_cap", lambda v: f"{v/1e9:,.2f}B" if v >= 1e9 else f"{v/1e6:,.2f}M"),
+        ("P/E Ratio", "pe_ratio", lambda v: f"{v:.2f}"),
+        ("P/B Ratio", "pb_ratio", lambda v: f"{v:.2f}"),
+        ("ROE", "roe", lambda v: f"{v:.2f}%"),
+        ("ROCE", "roce", lambda v: f"{v:.2f}%"),
+        ("3Y Rev CAGR", "revenue_cagr_3y", lambda v: f"{v:+.2f}%"),
+        ("FCF Margin", "fcf_margin", lambda v: f"{v:.2f}%"),
+        ("Debt / Equity", "debt_to_equity", lambda v: f"{v:.2f}"),
+        ("Dividend Yield", "dividend_yield", lambda v: f"{v:.2f}%"),
+        ("Composite Score", "composite_score", lambda v: f"{v:.1f} / 100"),
+    ]
+    leaders = getattr(report, "category_leaders", {}) or {}
+    for label, attr, fmt in metrics:
+        cells = []
+        for row in report.rows:
+            val = getattr(row, attr, None)
+            if val is None:
+                cells.append("[bright_black]N/A[/bright_black]")
+            else:
+                formatted = fmt(val)
+                if leaders.get(attr) == row.ticker:
+                    formatted = f"[bold bright_green]★ {formatted}[/bold bright_green]"
+                cells.append(formatted)
+        table.add_row(label, *cells)
+
+    console.print(table)
+    console.print("\n[bright_black]★ = Category leader | Press Enter to continue...[/bright_black]")
     console.input()

@@ -450,13 +450,33 @@ class StockSenseService:
         """
         return update_alert(alert)
 
-    def check_alerts(self) -> list[Alert]:
-        """Check all active alerts against current market data.
+    def check_alerts(self, notify: bool = True) -> list[Alert]:
+        """Check all active alerts against current market data and send desktop alerts."""
+        triggered = check_all_alerts()
+        if notify and triggered:
+            from core.notifier import send_price_alert
+            for alert in triggered:
+                try:
+                    direction = getattr(getattr(alert, "condition", None), "value", "above")
+                    send_price_alert(
+                        alert.ticker,
+                        getattr(alert, "triggered_price", None) or alert.target_value,
+                        alert.target_value,
+                        str(direction),
+                    )
+                except Exception:
+                    pass
+        return triggered
 
-        Returns:
-            List of triggered Alert objects.
-        """
-        return check_all_alerts()
+    def compare_tickers(self, tickers: list[str], period: str = "1y", preloaded_data: dict | None = None):
+        """Compare 2 to 6 tickers side-by-side across returns, risk, and fundamentals."""
+        from api.comparator import compare_tickers as _compare_tickers
+        return _compare_tickers(tickers=tickers, period=period, preloaded_data=preloaded_data)
+
+    def get_database(self):
+        """Return the initialized SQLite Database instance."""
+        from core.database import get_database
+        return get_database()
 
     def create_price_alert(
         self,

@@ -354,11 +354,14 @@ def main(argv: list[str] | None = None) -> None:
                 handle_strategy_backtester(state, search_engine)
 
             elif choice == 14:
+                handle_ticker_comparison(state, search_engine)
+
+            elif choice == 15:
                 show_exit_message()
                 time.sleep(1)
                 break
 
-            if choice not in (3, 4, 5, 12, 13):
+            if choice not in (3, 4, 5, 12, 13, 14):
                 show_footer()
                 console.input("\nPress Enter to continue...")
 
@@ -2561,3 +2564,30 @@ def handle_strategy_backtester(state: SessionState, search_engine: CompanySearch
 
 if __name__ == "__main__":
     main()
+
+
+def handle_ticker_comparison(state: SessionState, search_engine: CompanySearchEngine) -> None:
+    """Interactive CLI workflow for comparing 2-6 stocks side-by-side."""
+    from api.comparator import compare_tickers
+    from ui.display import display_ticker_comparison
+
+    console.clear()
+    show_header()
+    console.print("[bold bright_cyan]Multi-Ticker Comparison (2 to 6 stocks)[/bold bright_cyan]\n")
+    raw = console.input("[bold]Enter 2-6 tickers comma-separated (e.g. RELIANCE.NS, TCS.NS, INFY.NS or AAPL, MSFT): [/bold]").strip()
+    if not raw:
+        return
+    tickers = [item.strip().upper() for item in raw.split(",") if item.strip()]
+    if not 2 <= len(tickers) <= 6:
+        show_error("Please enter between 2 and 6 tickers.")
+        console.input("\nPress Enter to continue...")
+        return
+    period = console.input("[bold]Return period [1mo / 3mo / 1y / max] (default 1y): [/bold]").strip().lower() or "1y"
+    try:
+        with console.status("[bold cyan]Fetching prices & fundamentals for comparison...[/bold cyan]"):
+            report = compare_tickers(tickers=tickers, period=period)
+        display_ticker_comparison(report)
+    except Exception as exc:
+        logging.exception("Ticker comparison failed.")
+        show_error(f"Ticker comparison failed: {exc}")
+        console.input("\nPress Enter to continue...")
